@@ -2,9 +2,17 @@
 import * as c from './core';
 import { matchName, parseAbsent, parseMove, parsePaid, parseStudent } from './logic';
 import { dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
-import { b, botUsername, Env, esc, kb, send, sendCat, tg } from './tg';
+import { b, botUsername, Cat, Env, esc, kb, send, sendCat, tg } from './tg';
 
-const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Допомога' }]], resize_keyboard: true };
+const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Котики' }, { text: 'Допомога' }]], resize_keyboard: true };
+const CATS: [Cat, string][] = [
+  ['kytsia', '<b>Киця.</b> Старша з переносів. Чекає на твоє «так» з обличчям «я все бачу». Хабарі бере лише тунцем.'],
+  ['bilyi', '<b>Білий.</b> Відділ нагадувань. Підходить впритул і дихає в камеру, поки учень не згадає про урок.'],
+  ['kadet', '<b>Кадет.</b> Зустрічає новеньких і віддає честь після кожної команди. Зарплату просить смаколиками.'],
+  ['bantyk', '<b>Пан Бантик.</b> Головний бухгалтер. Знає, хто кому винен, і дивиться так, ніби це ти.'],
+  ['spliukh', '<b>Сплюх.</b> Відповідає за дні без уроків. Працює лежачи, з роботою справляється блискуче.'],
+  ['shpyhun', '<b>Шпигун.</b> Стежить за розкладом з-за краю екрана. Офіційно його там нема.'],
+];
 const HELP = `<b>Як працює Дзвоник</b>
 
 <b>1. Додай учнів</b>
@@ -30,6 +38,7 @@ const HELP = `<b>Як працює Дзвоник</b>
 «Сьогодні»: уроки на сьогодні.
 «Учні»: список, оплата, посилання, прибрати учня.
 «Налаштування»: крайній термін переносу, тривалість уроку, робочі години.
+«Котики»: уся команда, яка тут працює.
 Синя кнопка «Дзвоник» зліва внизу: увесь тиждень на одному екрані.`;
 const STUDENT_HELP = `<b>Як це працює</b>
 
@@ -51,6 +60,11 @@ export async function handleUpdate(env: Env, u: any) {
     if (!(await c.getTutor(env, uid)) && (await c.studentsOfContact(env, uid)).length) return studentHome(env, uid, now);
     await env.DB.prepare('INSERT OR IGNORE INTO tutors(id, name) VALUES(?, ?)').bind(uid, m.from.first_name ?? '').run();
     return sendCat(env, uid, 'kadet', `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>\n\nЯк усе працює, розкаже кнопка «Допомога».`, MENU);
+  }
+
+  if (text === 'Котики' || text === '/cats') {
+    for (const [cat, about] of CATS) await sendCat(env, uid, cat, about);
+    return;
   }
 
   const t = await c.getTutor(env, uid);

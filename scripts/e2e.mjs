@@ -129,6 +129,10 @@ try {
   assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kadet/.test(c.photo)), 'greeting comes with Kadet');
   assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kytsia/.test(c.photo)), 'move request comes with Kytsia');
   assert.equal((await fetch(`${base}/cats/kadet.png`)).status, 200, 'cat pictures are served');
+  const from = sent.length;
+  await msg(TUTOR, 'Котики');
+  await sleep(1500);
+  assert.equal(sent.slice(from).filter((c) => c.method === 'sendPhoto').length, 6, 'all six cats are introduced');
   console.log('E2E OK');
 } catch (e) {
   console.error('E2E FAILED\n', e);

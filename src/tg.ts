@@ -19,7 +19,7 @@ export function send(env: Env, chat: number, text: string, reply_markup?: unknow
   return tg(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
 }
 
-export type Cat = 'kytsia' | 'bilyi' | 'kadet' | 'bantyk';
+export type Cat = 'kytsia' | 'bilyi' | 'kadet' | 'bantyk' | 'spliukh' | 'shpyhun';
 /** A message with one of the cats as a picture. Falls back to plain text if the picture cannot be sent. */
 export async function sendCat(env: Env, chat: number, cat: Cat, text: string, reply_markup?: unknown) {
   if (env.PUBLIC_URL && text.length < 1000) {
