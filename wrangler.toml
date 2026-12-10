@@ -9,7 +9,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "dzvonyk"
-database_id = "REPLACE_AFTER_D1_CREATE"
+database_id = "722f1a37-05e4-4fa2-a45f-716420ba223c"
 
 [triggers]
 crons = ["*/10 * * * *"]
