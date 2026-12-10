@@ -198,6 +198,33 @@ try {
   assert.match(week, /\(сьогодні\)/);
   assert.match(week, /\d\d:\d\d Іра/, 'the week lists lessons by name');
 
+  // Everything the Mini App does without the chat.
+  const actAs = async (id, body) => (await fetch(`${base}/api/act`, { method: 'POST', headers: { 'x-init-data': initData(id), 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  assert.equal((await actAs(KID, { a: 'add', name: 'Хак', slots: [{ day: 1, time: 600 }], price: 1 })).ok, false, 'a student cannot add students');
+  let r2 = await actAs(TUTOR, { a: 'add', name: 'Зоя', slots: [{ day: 1, time: 480 }, { day: 3, time: 510 }], price: 600, note: 'мама Ірина' });
+  assert.equal(r2.ok, true);
+  st = await state(TUTOR);
+  const zoya = st.students.find((s) => s.name === 'Зоя');
+  assert.equal(zoya.note, 'мама Ірина');
+  assert.equal(zoya.slots.length, 2);
+  assert.match(zoya.link, /start=\w+/);
+  assert.equal((await actAs(TUTOR, { a: 'add', name: 'Дубль', slots: [{ day: 1, time: 500 }], price: 1 })).ok, false, 'the form cannot double-book');
+  assert.equal((await actAs(TUTOR, { a: 'edit', id: zoya.id, name: 'Зоя К', price: 650, note: '', slots: [{ day: 2, time: 480 }] })).ok, true);
+  st = await state(TUTOR);
+  assert.equal(st.students.find((s) => s.id === zoya.id).sched, 'вт 08:00');
+  assert.equal((await actAs(TUTOR, { a: 'pay', id: zoya.id, n: 4 })).paid, true);
+  assert.equal((await actAs(TUTOR, { a: 'set', key: 'dur', val: 7 })).ok, false);
+  assert.equal((await actAs(TUTOR, { a: 'set', key: 'remind_day', val: 0 })).ok, true);
+  assert.equal((await actAs(TUTOR, { a: 'del', id: zoya.id })).ok, true);
+  assert.equal((await actAs(KID, { a: 'say', text: 'запізнюсь на 5 хв' })).ok, true);
+  assert.ok(sent.some((c) => c.chat_id === TUTOR && /запізнюсь/.test(c.text ?? '')), 'a message from the Mini App reaches the tutor');
+  const mon = await (await fetch(`${base}/api/month?off=0`, { headers: { 'x-init-data': initData(TUTOR) } })).json();
+  assert.ok(mon.days.length >= 28 && mon.days.some((d) => d.today), 'the month has every day and marks today');
+  assert.equal((await fetch(`${base}/api/month`, { headers: { 'x-init-data': initData(KID) } })).status, 403);
+  st = await state(KID);
+  assert.ok(Array.isArray(st.students[0].history) && st.students[0].history.some((h) => h.n > 0), 'the student sees payments history');
+  assert.ok(st.money === undefined && !JSON.stringify(st).includes('НМТ'));
+
   const from = sent.length;
   await msg(TUTOR, 'Котики');
   await sleep(1500);
@@ -207,6 +234,7 @@ try {
   console.error('E2E FAILED\n', e);
   process.exitCode = 1;
 } finally {
+  if (process.env.KEEP) { console.log(`TUTOR ${base}/app/#tgWebAppData=${encodeURIComponent(initData(1))}\nKID ${base}/app/#tgWebAppData=${encodeURIComponent(initData(2))}`); await sleep(+process.env.KEEP * 1000); }
   dev.kill();
   rmSync('.dev.vars', { force: true });
   setTimeout(() => process.exit(), 500);

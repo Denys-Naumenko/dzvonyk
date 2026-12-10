@@ -27,8 +27,8 @@ export const lessonsOfTutor = (env: Env, tutorId: number, from: number, to: numb
 export const lessonsOfStudent = (env: Env, studentId: number, now: number) =>
   all<Lesson>(env, `${LESSON} WHERE l.student_id = ? AND l.status = 'planned' AND l.start_ts > ? ORDER BY l.start_ts LIMIT 8`, studentId, now);
 export const pendingMoves = (env: Env, tutorId: number) =>
-  all<{ id: number; lesson_id: number; new_ts: number; by: string; sname: string }>(env,
-    `SELECT m.id, m.lesson_id, m.new_ts, m.by, s.name sname FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id
+  all<{ id: number; lesson_id: number; new_ts: number; by: string; sname: string; start_ts: number; student_id: number }>(env,
+    `SELECT m.id, m.lesson_id, m.new_ts, m.by, s.name sname, l.start_ts, l.student_id FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id
      WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned'`, tutorId);
 export const isContact = async (env: Env, tgId: number, studentId: number) =>
   !!(await one(env, 'SELECT 1 x FROM contacts WHERE tg_id = ? AND student_id = ?', tgId, studentId));
@@ -233,7 +233,10 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
 }
 
 export async function pay(env: Env, studentId: number, n: number) {
-  await run(env, 'UPDATE students SET balance = balance + ? WHERE id = ?', n, studentId);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE students SET balance = balance + ? WHERE id = ?').bind(n, studentId),
+    env.DB.prepare('INSERT INTO payments(student_id, n, ts) VALUES(?,?,?)').bind(studentId, n, Date.now()),
+  ]);
   return (await getStudent(env, studentId))!;
 }
 

@@ -23,3 +23,6 @@ CREATE TABLE IF NOT EXISTS moves(
   by TEXT NOT NULL, status TEXT DEFAULT 'pending', created INTEGER);
 -- students.note: a private remark of the tutor, never shown to the student (added by ALTER on production)
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+
+CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, n INTEGER NOT NULL, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS payments_student ON payments(student_id, ts);

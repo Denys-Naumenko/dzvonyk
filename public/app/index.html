@@ -8,77 +8,161 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&family=Unbounded:wght@600;900&display=swap" rel="stylesheet">
 <style>
-:root{--paper:#f4f6fb;--grid:#d9e1f1;--ink:#131c45;--soft:#4d5887;--bell:#ffc400;--red:#ff4b3a;--card:#fff;--blue:#cfdcff;--hard:5px 5px 0 var(--ink)}
+:root{--paper:#f4f6fb;--grid:#d9e1f1;--ink:#131c45;--soft:#4d5887;--bell:#ffc400;--red:#ff4b3a;--card:#fff;--blue:#cfdcff;--mint:#bdf0d0;--lilac:#e2d4ff;--hard:5px 5px 0 var(--ink)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background-color:var(--paper);color:var(--ink);font:16px/1.45 "Onest",-apple-system,"Segoe UI",Roboto,sans-serif;
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;min-height:100vh}
-#root{max-width:520px;margin:0 auto;padding:16px 16px 96px;display:flex;flex-direction:column;gap:16px}
-h1{font-family:"Unbounded","Arial Black",sans-serif;font-size:30px;font-weight:900;letter-spacing:-.03em;margin:0;text-transform:uppercase;line-height:1}
-.hero{background:var(--bell);border:2.5px solid var(--ink);border-radius:20px;box-shadow:var(--hard);padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;min-height:100vh;overflow-x:hidden}
+#root{max-width:520px;margin:0 auto;padding:16px 16px 120px;display:flex;flex-direction:column;gap:16px}
+#root>*{animation:rise .45s cubic-bezier(.2,.9,.3,1.2) both;animation-delay:calc(var(--i,0)*55ms)}
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.97)}}
+h1{font-family:"Unbounded","Arial Black",sans-serif;font-size:28px;font-weight:900;letter-spacing:-.03em;margin:0;text-transform:uppercase;line-height:1;overflow-wrap:anywhere}
+h2{font-family:"Unbounded",sans-serif;font-size:16px;font-weight:600;margin:0;line-height:1.25}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+
+.hero{position:relative;background:var(--bell);border:2.5px solid var(--ink);border-radius:20px;box-shadow:var(--hard);padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;overflow:hidden;min-height:108px}
 .hero p{margin:6px 0 0;font-weight:500;font-size:14px}
-.hero{overflow:hidden}
-.hero img{width:92px;flex:none;margin:-8px -6px -34px 0}
-.nap{display:flex;align-items:center;gap:12px}
-.nap img{width:64px;flex:none}
+.hero .cat{width:96px;flex:none;margin:-8px -6px -38px 0}
 .hero svg{width:54px;height:54px;flex:none;transform-origin:50% 6%;animation:ring 3s ease-in-out infinite}
+.hero .gear{position:absolute;top:8px;right:8px;width:34px;height:34px;border:2px solid var(--ink);border-radius:50%;background:var(--card);font-size:16px;line-height:1;padding:0;z-index:2;transition:transform .5s}
+.hero .gear:active{transform:rotate(120deg)}
+.feast{display:inline-block;margin-top:8px;background:var(--card);border:2px solid var(--ink);border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;transform:rotate(-1.5deg)}
 @keyframes ring{0%,55%,100%{transform:rotate(0)}8%{transform:rotate(16deg)}18%{transform:rotate(-14deg)}28%{transform:rotate(10deg)}38%{transform:rotate(-6deg)}46%{transform:rotate(3deg)}}
-@media (prefers-reduced-motion:reduce){.hero svg{animation:none}}
+
+/* cats: every cat moves a little, and reacts to a tap */
+.cat{display:block;cursor:pointer;user-select:none;-webkit-user-drag:none}
+.cat.peek{animation:peek 5s ease-in-out infinite}
+.cat.bob{animation:bob 3.2s ease-in-out infinite}
+.cat.breathe{animation:breathe 3.6s ease-in-out infinite;transform-origin:50% 90%}
+.cat.sway{animation:sway 4s ease-in-out infinite;transform-origin:50% 100%}
+.cat.boop{animation:boop .7s cubic-bezier(.3,1.6,.4,1) !important}
+@keyframes peek{0%,100%{transform:translateY(26px) rotate(0)}35%,65%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-4px) rotate(3deg)}}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-6px) rotate(2deg)}}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.04,.96)}}
+@keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes boop{0%{transform:scale(1)}30%{transform:scale(1.25) rotate(-10deg)}60%{transform:scale(.92) rotate(8deg)}100%{transform:scale(1)}}
+.nap{display:flex;align-items:center;gap:12px;position:relative}
+.nap .cat{width:64px;flex:none}
+.nap::before,.nap::after{content:"z";position:absolute;left:52px;top:0;font-family:"Unbounded",sans-serif;font-weight:900;font-size:12px;color:var(--soft);animation:zzz 3s linear infinite;opacity:0}
+.nap::after{animation-delay:1.5s;font-size:16px}
+@keyframes zzz{0%{opacity:0;transform:translate(0,8px)}20%{opacity:.9}100%{opacity:0;transform:translate(14px,-22px) rotate(20deg)}}
+
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{border:2.5px solid var(--ink);border-radius:16px;box-shadow:4px 4px 0 var(--ink);padding:12px;background:var(--card);text-align:left;display:flex;flex-direction:column;gap:2px;transition:transform .12s,box-shadow .12s}
+.tile:nth-child(1){background:var(--blue);transform:rotate(-1deg)}.tile:nth-child(2){background:var(--mint);transform:rotate(1deg)}
+.tile:nth-child(3){background:var(--lilac);transform:rotate(.8deg)}.tile:nth-child(4){background:#ffd9d4;transform:rotate(-.8deg)}
+.tile:active,.btn:active,.tab:active,.cell:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+.tile .num{font-family:"Unbounded",sans-serif;font-weight:900;font-size:28px;line-height:1;font-variant-numeric:tabular-nums}
+.tile .lab{font-size:11px}
+.lab{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--soft)}
+
+.card{background:var(--card);border:2.5px solid var(--ink);border-radius:18px;box-shadow:var(--hard);padding:14px;display:flex;flex-direction:column;gap:10px}
+.card.next{background:var(--bell)}.card.next .lab{color:var(--ink)}
+.card.ask{background:var(--lilac);flex-direction:row;align-items:center}
+.card.ask .cat{width:72px;flex:none}
+.card.ask>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.big{font-family:"Unbounded",sans-serif;font-size:24px;font-weight:900;line-height:1.05}
+.count{font-family:"Unbounded",sans-serif;font-weight:600;font-size:13px;background:var(--ink);color:var(--bell);border-radius:99px;padding:3px 12px;align-self:flex-start;font-variant-numeric:tabular-nums}
+.count.soon{background:var(--red);color:#fff;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.06)}}
 .dcard{background:var(--card);border:2.5px solid var(--ink);border-radius:16px;box-shadow:4px 4px 0 var(--ink);overflow:hidden}
-.dcard:nth-child(odd){transform:rotate(-.5deg)}.dcard:nth-child(even){transform:rotate(.5deg)}
-.dhead{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;background:var(--ink);color:var(--paper);font-family:"Unbounded",sans-serif;font-weight:600;font-size:14px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.stack>.dcard{animation:rise .45s cubic-bezier(.2,.9,.3,1.2) both;animation-delay:calc(var(--i,0)*50ms)}
+.stack>.dcard:nth-child(odd){rotate:-.5deg}.stack>.dcard:nth-child(even){rotate:.5deg}
+.dhead{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;background:var(--ink);color:var(--paper);font-family:"Unbounded",sans-serif;font-weight:600;font-size:14px;width:100%;border:0;text-align:left}
 .dhead .today{background:var(--bell);color:var(--ink);border-radius:99px;padding:1px 10px;font-size:11px}
+.dfeast{padding:6px 14px 0;font-size:12px;font-weight:700;color:var(--soft)}
 .dbody{padding:6px 14px 10px;display:flex;flex-direction:column}
 .les{display:flex;align-items:center;gap:12px;padding:9px 0;border:0;border-bottom:1.5px dashed var(--grid);background:none;width:100%;text-align:left}
 .les .tm{font-family:"Unbounded",sans-serif;font-weight:900;font-size:17px;font-variant-numeric:tabular-nums}
-.les .nm{font-weight:700;flex:1;min-width:0}
+.les .nm{font-weight:700;flex:1;min-width:0;overflow-wrap:anywhere}
 .les.wait{background:var(--bell);margin:4px -8px;padding:9px 8px;width:auto;border:2px solid var(--ink);border-radius:10px}
-.free{padding-top:8px;font-size:13px;color:var(--soft)}
-.free b{color:var(--ink);font-weight:700}
+.les.off .tm,.les.off .nm{text-decoration:line-through;color:var(--soft)}
+.free{padding-top:8px;font-size:13px;color:var(--soft)}.free b{color:var(--ink);font-weight:700}
 .sday{font-family:"Unbounded",sans-serif;font-weight:600;font-size:13px;margin:6px 0 0}
-.stack{display:flex;flex-direction:column;gap:14px}
-h2{font-family:"Unbounded",sans-serif;font-size:16px;font-weight:600;margin:0;line-height:1.25}
-button{font:inherit;color:inherit;cursor:pointer}
-.tabs{display:flex;gap:8px}
-.tab{font-family:"Unbounded",sans-serif;font-size:13px;flex:1;padding:10px;border:2.5px solid var(--ink);background:var(--card);font-weight:800;border-radius:12px}
-.tab.on{background:var(--bell);box-shadow:3px 3px 0 var(--ink)}
-.card{background:var(--card);border:2.5px solid var(--ink);border-radius:18px;box-shadow:var(--hard);padding:14px;display:flex;flex-direction:column;gap:10px}
-.next{background:var(--bell)}
-.big{font-family:"Unbounded",sans-serif;font-size:26px;font-weight:900;line-height:1.05}
-.lab{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--soft)}
-.next .lab{color:var(--ink)}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1.5px dashed var(--grid);background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;font-variant-numeric:tabular-nums}
-.row:last-child{border-bottom:0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border:0;border-bottom:1.5px dashed var(--grid);background:none;width:100%;text-align:left;font-variant-numeric:tabular-nums}
+.row:last-child{border-bottom:0}.row>span:first-child{min-width:0;overflow-wrap:anywhere}
 .pill{border:2px solid var(--ink);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:800;white-space:nowrap;background:var(--card)}
-.pill.red{background:var(--red);color:#fff}
+.pill.red{background:var(--red);color:#fff}.pill.ok{background:var(--mint)}.pill.y{background:var(--bell)}
 .soft{color:var(--soft);font-size:14px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
-.btn{flex:1 1 auto;padding:10px 12px;border:2px solid var(--ink);border-radius:11px;background:var(--card);font-weight:700;white-space:nowrap}
+.btn{flex:1 1 auto;padding:10px 12px;border:2px solid var(--ink);border-radius:11px;background:var(--card);font-weight:700;white-space:nowrap;transition:transform .1s,box-shadow .1s}
 .btn.main{background:var(--bell);box-shadow:3px 3px 0 var(--ink)}
 .btn.danger{background:var(--red);color:#fff}
-.day{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1.5px dashed var(--grid)}
-.day:last-child{border-bottom:0}
-.dn{flex:none;width:44px;font-weight:900;font-size:14px;padding-top:5px;line-height:1.1}
-.dn small{display:block;font-weight:600;color:var(--soft);font-size:11px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.chip{border:2px solid var(--ink);border-radius:9px;padding:4px 8px;font-size:14px;font-weight:600;background:var(--blue);font-variant-numeric:tabular-nums}
-.chip.free{background:transparent;border-style:dashed;color:var(--soft);font-weight:500}
-.chip.wait{background:var(--bell)}
-#sheet{position:fixed;inset:0;background:rgba(19,28,69,.45);display:none;align-items:flex-end;z-index:5}
+.btn.on{background:var(--ink);color:var(--bell)}
+.btn.wide{width:100%}
+
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal .wd{text-align:center;font-size:11px;font-weight:800;color:var(--soft);text-transform:uppercase}
+.cell{aspect-ratio:1;border:2px solid var(--ink);border-radius:10px;background:var(--card);padding:3px 0 0;display:flex;flex-direction:column;align-items:center;gap:1px;font-weight:800;font-size:14px;position:relative;transition:transform .1s;animation:pop .35s cubic-bezier(.3,1.5,.4,1) both;animation-delay:calc(var(--i,0)*12ms)}
+@keyframes pop{from{opacity:0;transform:scale(.5)}}
+.cell.past{opacity:.55}.cell.has{background:var(--blue)}.cell.today{background:var(--bell);box-shadow:3px 3px 0 var(--ink)}
+.cell small{font-family:"Unbounded",sans-serif;font-size:10px;font-weight:600;background:var(--ink);color:var(--paper);border-radius:99px;padding:0 6px;line-height:15px}
+.cell .star{position:absolute;top:-6px;right:-5px;font-size:12px;animation:sway 2s ease-in-out infinite}
+.mnav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mnav .btn{flex:none;width:44px}
+
+.field{display:flex;flex-direction:column;gap:4px}
+.field input,.field textarea{border:2px solid var(--ink);border-radius:11px;padding:10px 12px;background:var(--card);width:100%;font-size:16px}
+.field textarea{min-height:76px;resize:vertical}
+.dayrow{display:flex;align-items:center;gap:8px}
+.dayrow .btn{flex:none;width:52px;padding:8px 0}
+.dayrow input{border:2px solid var(--ink);border-radius:11px;padding:7px 10px;font-size:16px;background:var(--card);flex:1;min-width:0}
+.dayrow input:disabled{opacity:.3;border-style:dashed}
+.linkbox{border:2px dashed var(--ink);border-radius:11px;padding:8px 10px;font-size:12px;word-break:break-all;background:var(--paper)}
+
+#nav{position:fixed;left:0;right:0;bottom:0;z-index:4;display:none;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--paper) 30%)}
+#nav.on{display:block}
+#nav>div{max-width:500px;margin:0 auto;display:flex;gap:6px;background:var(--ink);border-radius:18px;padding:6px;box-shadow:0 6px 0 rgba(19,28,69,.25)}
+.tab{flex:1;padding:8px 2px;border:0;background:none;color:var(--paper);font-weight:700;font-size:11px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:2px;transition:background .2s,color .2s,transform .1s}
+.tab i{font-style:normal;font-size:18px;line-height:1;transition:transform .3s cubic-bezier(.3,1.8,.4,1)}
+.tab.on{background:var(--bell);color:var(--ink)}.tab.on i{transform:scale(1.25) rotate(-8deg)}
+
+#sheet{position:fixed;inset:0;background:rgba(19,28,69,.45);display:none;align-items:flex-end;z-index:5;animation:fade .2s both}
 #sheet.on{display:flex}
-#sheet .card{width:100%;max-width:520px;margin:0 auto;border-radius:22px 22px 0 0;box-shadow:none;max-height:80vh;overflow:auto;padding-bottom:28px}
-#toast{position:fixed;left:16px;right:16px;bottom:20px;background:var(--ink);color:var(--paper);padding:12px 14px;border-radius:12px;font-weight:600;display:none;z-index:9}
+#sheet .card{width:100%;max-width:520px;margin:0 auto;border-radius:22px 22px 0 0;box-shadow:none;max-height:86vh;overflow:auto;padding-bottom:28px;animation:up .32s cubic-bezier(.2,.9,.3,1.1) both}
+@keyframes fade{from{opacity:0}}@keyframes up{from{transform:translateY(100%)}}
+#toast{position:fixed;left:16px;right:16px;bottom:96px;background:var(--ink);color:var(--paper);padding:12px 14px;border-radius:12px;font-weight:600;display:none;z-index:9;border:2px solid var(--bell);animation:rise .3s cubic-bezier(.2,.9,.3,1.3) both}
+.conf{position:fixed;top:-12px;width:10px;height:14px;z-index:8;pointer-events:none;border:1.5px solid var(--ink);animation:fall linear forwards}
+@keyframes fall{to{transform:translate(var(--dx),105vh) rotate(var(--r))}}
+#coach{position:fixed;left:10px;right:10px;bottom:84px;z-index:6;max-width:500px;margin:0 auto;padding:10px 12px;box-shadow:var(--hard);animation:rise .4s cubic-bezier(.2,.9,.3,1.2) both}
+#coach .cat{width:56px}
+body.demo #root{padding-bottom:300px}
+.hero.g .cat{margin-right:26px}
+.skel{height:92px;border:2.5px dashed var(--grid);border-radius:18px;animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important}}
 </style>
 </head>
 <body>
-<div id="root"><p class="soft">Завантажую…</p></div>
+<div id="root"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+<nav id="nav"><div id="navIn"></div></nav>
 <div id="sheet"><div class="card" id="sheetBody"></div></div>
 <div id="toast"></div>
 <script>
 const W = window.Telegram && window.Telegram.WebApp;
 if (W) { W.ready(); W.expand(); }
 const init = (W && W.initData) || '';
-const root = document.getElementById('root'), sheet = document.getElementById('sheet'), sheetBody = document.getElementById('sheetBody'), toastEl = document.getElementById('toast');
-let state = null, tab = 'week';
+const $ = (id) => document.getElementById(id);
+const root = $('root'), sheet = $('sheet'), sheetBody = $('sheetBody'), toastEl = $('toast'), nav = $('nav'), navIn = $('navIn');
+let state = null, tab = 'today', month = null, monthOff = 0, ticker = null;
+const buzz = (kind) => { try { W && W.HapticFeedback && (kind === 'ok' ? W.HapticFeedback.notificationOccurred('success') : W.HapticFeedback.impactOccurred('light')); } catch (e) {} };
+
+// A reason to smile for the day. Well-known international and Ukrainian days only; a day without one shows nothing.
+const FEAST = {
+'01-01':'Новий рік','01-04':'Всесвітній день азбуки Брайля','01-11':'Міжнародний день «дякую»','01-21':'Міжнародний день обіймів','01-24':'Міжнародний день освіти',
+'02-02':'День бабака','02-09':'Всесвітній день піци','02-11':'День жінок і дівчат у науці','02-13':'Всесвітній день радіо','02-14':'День святого Валентина','02-21':'Міжнародний день рідної мови',
+'03-03':'Всесвітній день дикої природи','03-08':'Міжнародний жіночий день','03-14':'День числа π','03-20':'Міжнародний день щастя','03-21':'Всесвітній день поезії','03-22':'Всесвітній день води','03-27':'Міжнародний день театру',
+'04-01':'День сміху','04-02':'Міжнародний день дитячої книги','04-07':'Всесвітній день здоров\'я','04-12':'День польоту людини в космос','04-15':'Всесвітній день мистецтва','04-22':'День Землі','04-23':'Всесвітній день книги','04-29':'Міжнародний день танцю',
+'05-04':'День «Зоряних війн»','05-15':'Міжнародний день сім\'ї','05-18':'Міжнародний день музеїв','05-20':'Всесвітній день бджіл','05-21':'Міжнародний день чаю','05-25':'День рушника',
+'06-01':'День захисту дітей','06-03':'Всесвітній день велосипеда','06-05':'Всесвітній день довкілля','06-08':'Всесвітній день океанів','06-21':'Міжнародний день йоги','06-28':'День Конституції України',
+'07-02':'Всесвітній день НЛО','07-07':'Всесвітній день шоколаду','07-17':'Всесвітній день емодзі','07-20':'Міжнародний день шахів','07-30':'Міжнародний день дружби',
+'08-08':'Всесвітній день кішок','08-12':'Міжнародний день молоді','08-13':'Міжнародний день шульги','08-19':'Всесвітній день фотографії','08-24':'День Незалежності України','08-26':'Міжнародний день собак',
+'09-01':'День знань','09-08':'Міжнародний день грамотності','09-19':'День «говори як пірат»','09-21':'Міжнародний день миру','09-26':'Європейський день мов','09-27':'Всесвітній день туризму',
+'10-01':'Міжнародний день кави','10-04':'Всесвітній день тварин','10-05':'Всесвітній день учителя','10-10':'День психічного здоров\'я','10-16':'Всесвітній день хліба','10-25':'Всесвітній день пасти','10-27':'День української писемності та мови','10-31':'Гелловін',
+'11-13':'Всесвітній день доброти','11-17':'Міжнародний день студента','11-21':'Всесвітній день привітань',
+'12-05':'Міжнародний день волонтера','12-06':'День святого Миколая','12-10':'День прав людини','12-11':'Міжнародний день гір','12-25':'Різдво','12-31':'Переддень Нового року'};
+const DAYS = ['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
 
 function el(tag, cls, text, kids) {
   const e = document.createElement(tag);
@@ -87,34 +171,128 @@ function el(tag, cls, text, kids) {
   (kids || []).forEach((k) => k && e.appendChild(k));
   return e;
 }
-function btn(text, cls, fn) { const e = el('button', 'btn ' + (cls || ''), text); e.onclick = fn; return e; }
-function toast(msg) { toastEl.textContent = msg; toastEl.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (toastEl.style.display = 'none'), 4200); }
-function openSheet(kids) { sheetBody.replaceChildren(...kids, btn('Закрити', '', closeSheet)); sheet.classList.add('on'); }
+function btn(text, cls, fn) { const e = el('button', 'btn ' + (cls || ''), text); e.type = 'button'; e.onclick = () => { buzz(); fn(e); }; return e; }
+function toast(msg) { toastEl.textContent = msg; toastEl.style.display = 'none'; void toastEl.offsetWidth; toastEl.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (toastEl.style.display = 'none'), 4200); }
+function openSheet(kids) { sheetBody.replaceChildren(...kids.filter(Boolean), btn('Закрити', '', closeSheet)); sheet.classList.add('on'); sheetBody.scrollTop = 0; }
 function closeSheet() { sheet.classList.remove('on'); }
 sheet.onclick = (e) => { if (e.target === sheet) closeSheet(); };
+function confetti() {
+  const colors = ['#ffc400', '#ff4b3a', '#cfdcff', '#bdf0d0', '#e2d4ff', '#fff'];
+  for (let i = 0; i < 36; i++) {
+    const c = el('div', 'conf');
+    c.style.cssText = `left:${Math.random() * 100}vw;background:${colors[i % 6]};--dx:${(Math.random() - .5) * 160}px;--r:${(Math.random() - .5) * 1400}deg;animation-duration:${1.2 + Math.random() * 1.3}s;animation-delay:${Math.random() * .25}s;border-radius:${i % 3 ? 2 : 50}%`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 3000);
+  }
+}
+function cat(name, move) {
+  const i = el('img', 'cat ' + (move || 'bob'));
+  i.src = '/cats/' + name + '.svg'; i.alt = '';
+  i.onclick = (e) => { e.stopPropagation(); buzz(); i.classList.remove('boop'); void i.offsetWidth; i.classList.add('boop'); setTimeout(() => i.classList.remove('boop'), 750); };
+  return i;
+}
+function countUp(node, to, suffix) {
+  const t0 = performance.now(), dur = 700;
+  (function step(t) { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); node.textContent = Math.round(to * e).toLocaleString('uk') + (suffix || ''); if (k < 1) requestAnimationFrame(step); })(t0);
+}
+
+
+/* ---------- demo: sample data and a guided walk through both sides, nothing is saved ---------- */
+const DEMO = new URLSearchParams(location.search).has('demo');
+let demoStep = 0;
+const TOUR = [
+  ['tutor', 'today', 'Це екран репетитора. Зверху день і привід для усмішки, нижче цифри, найближчий урок із відліком і запити на перенос. Котиків можна тицяти.'],
+  ['tutor', 'week', 'Тиждень: кожен день карткою. Тисни на урок, щоб перенести чи скасувати. Тисни на назву дня, якщо тебе не буде: учні самі оберуть новий час.'],
+  ['tutor', 'month', 'Місяць: цифра показує кількість уроків, зірочка означає привід дня. Тисни на день, щоб побачити список.'],
+  ['tutor', 'students', 'Учні: додати учня формою, записати оплату, взяти посилання, лишити помітку, яку бачиш лише ти.'],
+  ['tutor', 'money', 'Гроші: скільки проведено за місяць і хто винен. Боржникам можна нагадати однією кнопкою.'],
+  ['student', '', 'А так бачить учень або хтось із батьків: найближчий урок із відліком, «Буду», перенос, історія оплат і поле, щоб написати репетитору.'],
+  ['student', '', 'Це все. У справжньому розкладі кнопки працюють по-справжньому. Щоб почати, закрий демо й додай першого учня.'],
+];
+function demoData(role) {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const wdOf = (d) => d.getDay() || 7, lab = (ts) => { const d = new Date(ts); return DAYS[wdOf(d)] + ' ' + String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + hm(d.getHours() * 60 + d.getMinutes()); };
+  const people = [['Марк', 450, 4, '7 клас, НМТ', [[1, 960], [3, 960]]], ['Оля', 500, -2, 'мама Ірина', [[2, 1020], [4, 1050]]], ['Соня', 450, 0, '', [[5, 900]]], ['Лев', 400, -1, 'англійська з нуля', [[6, 660], [3, 1080]]]];
+  const students = people.map((p, i) => ({ id: i + 1, name: p[0], price: p[1], balance: p[2], note: p[3], slots: p[4].map((x) => ({ day: x[0], time: x[1] })), sched: p[4].map((x) => DAYS[x[0]] + ' ' + hm(x[1])).join(', '), joined: i < 3 ? 1 : 0, link: 'https://t.me/dzvonyk_na_urok_bot?start=demo' }));
+  const days = [];
+  let lid = 1;
+  for (let n = 0; n < 7; n++) {
+    const d = new Date(d0.getTime() + n * 86400000), wd = wdOf(d), md = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const les = students.flatMap((s) => s.slots.filter((x) => x.day === wd).map((x) => ({ ts: d.getTime() + x.time * 60000, t: hm(x.time), name: s.name, kind: 'lesson', id: lid++, confirmed: s.id === 1 })));
+    const busy = les.map((l) => l.t), free = [];
+    for (let m = 540; m < 1260; m += 60) if (!busy.some((t) => Math.abs(toMin(t) - m) < 60) && d.getTime() + m * 60000 > Date.now()) free.push({ ts: d.getTime() + m * 60000, t: hm(m), name: 'вільно', kind: 'free', id: 0 });
+    days.push({ d: DAYS[wd], date: d.getDate() + '.' + String(d.getMonth() + 1).padStart(2, '0'), md, ds: d.getTime(), items: les.filter((l) => l.ts > Date.now() - 3600000).concat(free).sort((a, b) => a.ts - b.ts) });
+  }
+  const all = days.flatMap((d) => d.items.filter((i) => i.kind === 'lesson'));
+  if (role === 'student') {
+    const mine = all.filter((l) => l.name === 'Оля').map((l, i) => ({ id: l.id, ts: l.ts, when: lab(l.ts), pending: i === 1 ? { id: 1, to: lab(l.ts + 86400000), mine: true } : null }));
+    return { role: 'student', students: [{ id: 2, name: 'Оля', balance: -2, price: 500, sched: students[1].sched, lessons: mine,
+      history: [{ text: 'Урок ' + lab(d0.getTime() - 2 * 86400000 + 1020 * 60000), n: -1 }, { text: 'Урок ' + lab(d0.getTime() - 4 * 86400000 + 1050 * 60000), n: -1 }, { text: 'Оплата, 01.' + String(d0.getMonth() + 1).padStart(2, '0'), n: 4 }] }] };
+  }
+  const asker = all.find((l) => l.name === 'Соня');
+  return { role: 'tutor', name: 'Ірина', dur: 60, days, students,
+    pending: asker ? [{ id: 1, lesson: asker.id, name: 'Соня', from: lab(asker.ts), to: lab(asker.ts + 2 * 3600000), by: 'student' }] : [],
+    recent: [{ id: 1, name: 'Марк', when: lab(d0.getTime() - 86400000 + 960 * 60000) }], money: { month: 'Цей місяць', done: 23, earned: 10450, debt: 1400 },
+    settings: { deadline_h: 12, dur: 60, work_start: 540, work_end: 1260, remind_day: 1 }, opts: { deadline_h: [6, 12, 24], dur: [45, 60, 90], work_start: [480, 540, 600, 720, 840], work_end: [1080, 1200, 1260, 1320], remind_day: [1, 0] } };
+}
+function demoMonth() {
+  const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + monthOff);
+  const m = d.getMonth(), today = new Date().setHours(0, 0, 0, 0), st = demoData('tutor').students, out = [];
+  for (; d.getMonth() === m; d.setDate(d.getDate() + 1)) {
+    const wd = d.getDay() || 7;
+    out.push({ d: d.getDate(), wd, md: String(m + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), today: d.getTime() === today, past: d.getTime() < today,
+      items: st.flatMap((s) => s.slots.filter((x) => x.day === wd).map((x) => ({ t: hm(x.time), name: s.name, st: d.getTime() < today ? 'done' : 'planned' }))) });
+  }
+  const MN = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+  const y = new Date(new Date().getFullYear(), new Date().getMonth() + monthOff, 1).getFullYear();
+  return { title: MN[m] + ' ' + y, days: out };
+}
+function coach() {
+  const old = $('coach'); if (old) old.remove();
+  if (!DEMO) return;
+  const [, , text] = TOUR[demoStep], last = demoStep === TOUR.length - 1;
+  const go = (n) => () => { demoStep = Math.max(0, Math.min(TOUR.length - 1, demoStep + n)); closeSheet(); const s = TOUR[demoStep]; if (s[1]) tab = s[1]; month = null; load(); window.scrollTo({ top: 0 }); };
+  const exit = () => { if (init) location.search = ''; else if (W && W.close) W.close(); };
+  const c = el('div', 'card ask', null, [cat('kadet', 'bob'), el('div', '', null, [el('span', 'lab', 'Демо · крок ' + (demoStep + 1) + ' з ' + TOUR.length), el('span', '', text),
+    el('div', 'btns', null, [demoStep ? btn('Назад', '', go(-1)) : null, last ? btn('Закрити демо', 'main', exit) : btn('Далі', 'main', go(1))])])]);
+  c.id = 'coach';
+  document.body.appendChild(c);
+}
 
 async function api(path, body) {
+  if (DEMO) {
+    if (path.startsWith('/api/state')) return demoData(TOUR[demoStep][0]);
+    if (path.startsWith('/api/month')) return demoMonth();
+    if (body && body.a === 'slots') return { slots: demoData('tutor').days.flatMap((d) => d.items.filter((i) => i.kind === 'free').slice(0, 4).map((i) => ({ ts: i.ts, when: d.d + ' ' + d.date + ' ' + i.t }))) };
+    return { ok: true, paid: body && body.a === 'pay' && body.n > 0, msg: 'Це демо: тут нічого не зберігається. У справжньому розкладі ця кнопка спрацює.' };
+  }
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-init-data': init, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return r.json();
 }
-async function act(body) {
-  const r = await api('/api/act', body);
-  closeSheet();
+async function act(body, keepSheet) {
+  let r;
+  try { r = await api('/api/act', body); } catch (e) { r = { ok: false, msg: 'Нема зв\'язку. Спробуй ще раз.' }; }
+  if (r.ok !== false && !keepSheet) closeSheet();
   toast(r.msg || r.error || 'Готово');
-  load();
+  if (r.ok !== false) buzz('ok');
+  if (r.paid) confetti();
+  month = null;
+  await load();
+  return r;
 }
 async function load() {
   try { state = await api('/api/state'); } catch (e) { state = { error: 'Нема зв\'язку. Спробуй ще раз.' }; }
   render();
 }
 const BELL = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="8" r="5" fill="#131c45"/><path d="M22 62c5-6 6-14 6-24a20 20 0 0 1 40 0c0 10 1 18 6 24z" fill="#fff" stroke="#131c45" stroke-width="5" stroke-linejoin="round"/><path d="M16 64h64" stroke="#131c45" stroke-width="6" stroke-linecap="round"/><circle cx="48" cy="77" r="7" fill="#ff4b3a" stroke="#131c45" stroke-width="4"/></svg>';
-function img(name) { const i = el('img'); i.src = '/cats/' + name + '.svg'; i.alt = ''; return i; }
-function hero(title, sub, cat) {
-  const h = el('div', 'hero', null, [el('div', '', null, [el('h1', '', title), el('p', '', sub)])]);
-  if (cat) h.appendChild(img(cat)); else h.insertAdjacentHTML('beforeend', BELL);
+function hero(title, sub, catName, move, feast, gear) {
+  const text = el('div', '', null, [el('h1', '', title), el('p', '', sub), feast ? el('span', 'feast', '★ ' + feast) : null]);
+  const h = el('div', 'hero', null, [text]);
+  if (catName) h.appendChild(cat(catName, move || 'peek')); else h.insertAdjacentHTML('beforeend', BELL);
+  if (gear) { h.classList.add('g'); const g = el('button', 'gear', '⚙'); g.onclick = settingsSheet; g.setAttribute('aria-label', 'Налаштування'); h.appendChild(g); }
   return h;
 }
-function nap(text) { return el('div', 'nap', null, [img('spliukh'), el('span', 'soft', text)]); }
+function nap(text) { return el('div', 'nap', null, [cat('spliukh', 'breathe'), el('span', 'soft', text)]); }
 const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
 const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 function freeRanges(items, dur) {
@@ -128,95 +306,277 @@ function freeRanges(items, dur) {
   if (s !== null) out.push(hm(s) + '–' + hm(p + dur));
   return out;
 }
-function balanceText(s) { return s.balance > 0 ? 'наперед ' + s.balance : s.balance < 0 ? 'борг ' + -s.balance : '0'; }
+const balanceText = (s) => (s.balance > 0 ? 'наперед ' + s.balance : s.balance < 0 ? 'борг ' + -s.balance : 'оплачено');
+function left(ts) {
+  const m = Math.round((ts - Date.now()) / 60000);
+  if (m <= 0) return 'зараз';
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60;
+  return 'через ' + (d ? d + ' дн ' : '') + (h ? h + ' год ' : '') + (d ? '' : mi + ' хв');
+}
+function countdown(ts) {
+  const c = el('span', 'count');
+  const tick = () => { c.textContent = left(ts); c.classList.toggle('soon', ts - Date.now() < 3600000); };
+  tick(); c.dataset.tick = '1'; c.tick = tick;
+  return c;
+}
+clearInterval(ticker);
+ticker = setInterval(() => document.querySelectorAll('[data-tick]').forEach((n) => n.tick && n.tick()), 20000);
 
-function lessonSheet(id, title) {
+/* ---------- lessons: move, cancel ---------- */
+function lessonSheet(id, title, extra) {
   openSheet([
     el('h2', '', title),
+    extra,
     el('div', 'btns', null, [btn('Перенести', 'main', () => moveSheet(id, title)), btn('Скасувати урок', 'danger', () => openSheet([
       el('h2', '', 'Скасувати ' + title + '?'),
-      el('p', 'soft', 'Урок зникне з розкладу. Якщо до нього лишилось мало часу, репетитор вирішить, чи рахувати його в оплату.'),
+      el('p', 'soft', state.role === 'tutor' ? 'Урок зникне з розкладу і в оплату не піде. Учня попереджу.' : 'Урок зникне з розкладу. Якщо до нього лишилось мало часу, репетитор вирішить, чи рахувати його в оплату.'),
       el('div', 'btns', null, [btn('Так, скасувати', 'danger', () => act({ a: 'cancel', id }))]),
     ]))]),
   ]);
 }
+async function slotPicker(title, slots, onPick) {
+  const groups = {};
+  slots.forEach((s) => { const k = s.when.slice(0, s.when.lastIndexOf(' ')); (groups[k] = groups[k] || []).push(s); });
+  const kids = [el('h2', '', title)];
+  Object.keys(groups).forEach((k) => {
+    kids.push(el('p', 'sday', k));
+    kids.push(el('div', 'btns', null, groups[k].map((s) => btn(s.when.slice(s.when.lastIndexOf(' ') + 1), '', () => onPick(s)))));
+  });
+  if (kids.length === 1) kids.push(nap('Вільних годин найближчим часом нема.'));
+  openSheet(kids);
+}
 async function moveSheet(id, title) {
   openSheet([el('p', 'soft', 'Шукаю вільні години…')]);
   const r = await api('/api/act', { a: 'slots', id });
-  const groups = {};
-  (r.slots || []).forEach((s) => { const k = s.when.slice(0, s.when.lastIndexOf(' ')); (groups[k] = groups[k] || []).push(s); });
-  const kids = [el('h2', '', 'Куди перенести ' + title + '?')];
-  Object.keys(groups).forEach((k) => {
-    kids.push(el('p', 'sday', k));
-    kids.push(el('div', 'btns', null, groups[k].map((s) => btn(s.when.slice(s.when.lastIndexOf(' ') + 1), '', () => act({ a: 'move', id, ts: s.ts })))));
-  });
-  if (kids.length === 1) kids.push(el('p', 'soft', 'Вільних годин на найближчий тиждень нема.'));
-  openSheet(kids);
+  slotPicker('Куди перенести ' + title + '?', r.slots || [], (s) => act({ a: 'move', id, ts: s.ts }));
 }
 
+/* ---------- student ---------- */
 function renderStudent() {
-  const out = [hero('Мої уроки', 'Перенести чи скасувати урок можна тут.')];
+  const out = [hero('Мої уроки', 'Тут усе про твої заняття.', 'bilyi', 'bob', FEAST[mdOf(Date.now())])];
   state.students.forEach((s) => {
     if (state.students.length > 1) out.push(el('h2', '', s.name));
     const first = s.lessons[0];
-    out.push(first
-      ? el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', first.when),
-          el('div', 'btns', null, [btn('Перенести', '', () => moveSheet(first.id, first.when)), btn('Скасувати', '', () => lessonSheet(first.id, first.when))])])
-      : el('div', 'card', null, [nap('Найближчих уроків нема.')]));
-    if (s.lessons.length > 1) out.push(el('div', 'card', null, s.lessons.slice(1).map((l) => {
-      const r = el('button', 'row', null, [el('span', '', l.when), el('span', 'pill' + (l.moved ? ' red' : ''), l.moved ? 'перенесено' : 'за розкладом')]);
+    s.lessons.filter((l) => l.pending).forEach((l) => {
+      const p = l.pending;
+      out.push(el('div', 'card ask', null, [cat('kytsia', 'sway'), el('div', '', null, p.mine
+        ? [el('b', '', 'Запит на перенос чекає'), el('span', 'soft', 'Ти просиш перенести ' + l.when + ' на ' + p.to + '. Репетитор ще не відповів, урок поки на старому місці.')]
+        : [el('b', '', 'Репетитор пропонує перенос'), el('span', 'soft', l.when + ' → ' + p.to + '. Підходить?'),
+           el('div', 'btns', null, [btn('Так', 'main', () => act({ a: 'resolve', id: p.id, yes: true })), btn('Ні', '', () => act({ a: 'resolve', id: p.id, yes: false }))])])]));
+    });
+    if (first) {
+      out.push(el('div', 'card next', null, [
+        el('span', 'lab', first.absent ? 'Репетитора не буде, обери новий час' : 'Найближчий урок'), el('span', 'big', first.when), countdown(first.ts),
+        el('div', 'btns', null, [
+          first.absent || first.confirmed ? null : btn('Буду', 'main', () => act({ a: 'ok', id: first.id })),
+          first.confirmed ? el('span', 'pill ok', '✓ підтверджено') : null,
+          btn('Перенести', '', () => moveSheet(first.id, first.when)), btn('Скасувати', '', () => lessonSheet(first.id, first.when))]),
+      ]));
+    } else out.push(el('div', 'card', null, [nap('Найближчих уроків нема.')]));
+    if (s.lessons.length > 1) out.push(el('div', 'card', null, [el('span', 'lab', 'Далі')].concat(s.lessons.slice(1).map((l) => {
+      const r = el('button', 'row', null, [el('span', '', l.when), el('span', 'pill' + (l.moved || l.absent ? ' y' : ''), l.absent ? 'обери час' : l.extra ? 'додатковий' : l.moved ? 'перенесено' : 'за розкладом')]);
       r.onclick = () => lessonSheet(l.id, l.when);
       return r;
-    })));
-    out.push(el('div', 'card', null, [el('div', 'row', null, [
-      el('span', '', null, [el('b', '', 'Оплата'), el('div', 'soft', s.balance > 0 ? 'Оплачено наперед уроків: ' + s.balance : s.balance < 0 ? 'Не оплачено: ' + -s.balance + ' ур., ' + -s.balance * s.price + ' грн' : 'Усе оплачено')]),
-      el('span', 'pill' + (s.balance < 0 ? ' red' : ''), String(s.balance)),
-    ])]));
+    }))));
+    const num = el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), String(s.balance));
+    out.push(el('div', 'card', null, [el('span', 'lab', 'Оплата'), el('div', 'row', null, [
+      el('span', '', null, [el('b', '', s.balance > 0 ? 'Оплачено наперед уроків: ' + s.balance : s.balance < 0 ? 'Не оплачено: ' + -s.balance + ' ур., ' + -s.balance * s.price + ' грн' : 'Усе оплачено'), el('div', 'soft', s.sched + ' · ' + s.price + ' грн за урок')]), num])]
+      .concat(s.history.length ? [el('span', 'lab', 'Історія')].concat(s.history.map((h) => el('div', 'row', null, [el('span', 'soft', h.text), el('span', 'pill' + (h.n > 0 ? ' ok' : ''), (h.n > 0 ? '+' : '') + h.n)]))) : [])));
   });
+  const ta = el('textarea'); ta.placeholder = 'Наприклад: захворів, сьогодні не прийду'; ta.maxLength = 1000;
+  out.push(el('div', 'card', null, [el('span', 'lab', 'Написати репетитору'), el('div', 'field', null, [ta]),
+    btn('Надіслати', 'main', async () => { if (!ta.value.trim()) return toast('Напиши хоч слово.'); const r = await act({ a: 'say', text: ta.value }); if (r.ok) ta.value = ''; })]));
   return out;
 }
+const mdOf = (ts) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kiev', month: '2-digit', day: '2-digit' }).format(ts); return p; };
 
-function renderTutor() {
-  const tabs = el('div', 'tabs', null, [['week', 'Тиждень'], ['students', 'Учні']].map(([k, t]) => {
-    const b = el('button', 'tab' + (tab === k ? ' on' : ''), t);
-    b.onclick = () => { tab = k; render(); };
+/* ---------- tutor ---------- */
+const TABS = [['today', 'Сьогодні', '☀'], ['week', 'Тиждень', '▤'], ['month', 'Місяць', '▦'], ['students', 'Учні', '☺'], ['money', 'Гроші', '₴']];
+function drawNav() {
+  navIn.replaceChildren(...TABS.map(([k, t, ic]) => {
+    const b = el('button', 'tab' + (tab === k ? ' on' : ''), null, [el('i', '', ic), el('span', '', t)]);
+    b.onclick = () => { buzz(); tab = k; render(); window.scrollTo({ top: 0 }); if (k === 'month' && !month) loadMonth(); };
     return b;
   }));
-  if (tab === 'week') {
-    const days = state.days.map((d, n) => {
-      const busy = d.items.filter((i) => i.kind !== 'free'), fr = freeRanges(d.items, state.dur);
-      const body = busy.map((i) => {
-        const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', i.name)]);
-        r.onclick = () => lessonSheet(i.id, i.name.split(',')[0] + ', ' + d.d + ' ' + i.t);
-        return r;
-      });
-      if (!busy.length) body.push(nap('Уроків нема. Сплюх відпочиває.'));
-      if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
-      return el('div', 'dcard', null, [
-        el('div', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', busy.filter((i) => i.kind === 'lesson').length ? busy.filter((i) => i.kind === 'lesson').length + ' ур.' : '')]),
-        el('div', 'dbody', null, body),
-      ]);
-    });
-    const total = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
-    return [hero('Тиждень', 'Уроків на 7 днів: ' + total + '. Тисни на урок, щоб перенести чи скасувати.', 'shpyhun'), tabs, el('div', 'stack', null, days)];
-  }
-  const rows = state.students.map((s) => {
-    const r = el('button', 'row', null, [
-      el('span', '', null, [el('b', '', s.name), el('div', 'soft', s.sched + ' · ' + s.price + ' грн')].concat(s.note ? [el('div', 'soft', '✎ ' + s.note)] : [])),
-      el('span', 'pill' + (s.balance < 0 ? ' red' : ''), balanceText(s)),
-    ]);
-    r.onclick = () => openSheet([el('h2', '', s.name + ': записати оплату'), el('p', 'soft', 'Скільки уроків оплачено?'),
-      el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))]))]);
-    return r;
+}
+function lessonRow(i, d) {
+  const marks = (i.absent ? ' · тебе не буде' : '') + (i.extra ? ' · разовий' : i.moved ? ' · перенесено' : '') + (i.asks ? ' · просить перенести' : '');
+  const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : '') + (i.absent ? ' off' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', i.name + marks), i.confirmed ? el('span', 'pill ok', '✓') : null]);
+  const st = state.students.find((s) => s.name === i.name);
+  r.onclick = () => { buzz(); lessonSheet(i.id, i.name.split(',')[0] + ', ' + d.d + ' ' + i.t, st && st.note ? el('p', 'soft', '✎ ' + st.note) : null); };
+  return r;
+}
+function absentSheet(d) {
+  const n = d.items.filter((i) => i.kind === 'lesson' && !i.absent).length;
+  openSheet([el('h2', '', d.d.toUpperCase() + ' ' + d.date + ': мене не буде'),
+    el('p', 'soft', n ? 'Уроків цього дня: ' + n + '. Я напишу учням, що тебе не буде. Ці уроки не підуть в оплату, кожен обере собі новий час, а ти підтвердиш.' : 'На цей день уроків нема, писати нікому.'),
+    n ? el('div', 'btns', null, [btn('Так, написати учням', 'danger', () => act({ a: 'absent', ds: d.ds }))]) : null]);
+}
+function dayCard(d, n) {
+  const busy = d.items.filter((i) => i.kind !== 'free'), fr = freeRanges(d.items, state.dur), cnt = busy.filter((i) => i.kind === 'lesson').length;
+  const body = busy.map((i) => lessonRow(i, d));
+  if (!busy.length) body.push(nap('Уроків нема. Сплюх відпочиває.'));
+  if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
+  const head = el('button', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', cnt ? cnt + ' ур.' : '')]);
+  head.onclick = () => { buzz(); absentSheet(d); };
+  return el('div', 'dcard', null, [head, FEAST[d.md] ? el('div', 'dfeast', '★ ' + FEAST[d.md]) : null, el('div', 'dbody', null, body)]);
+}
+function askCard(p) {
+  return el('div', 'card ask', null, [cat('kytsia', 'sway'), el('div', '', null, p.by === 'student'
+    ? [el('b', '', p.name + ' просить перенести'), el('span', 'soft', p.from + ' → ' + p.to),
+       el('div', 'btns', null, [btn('Так', 'main', () => act({ a: 'resolve', id: p.id, yes: true })), btn('Ні', '', () => act({ a: 'resolve', id: p.id, yes: false }))])]
+    : [el('b', '', 'Чекаю на «так»: ' + p.name), el('span', 'soft', p.from + ' → ' + p.to), el('div', 'btns', null, [btn('Уже домовились, перенести', '', () => act({ a: 'force', id: p.id }))])])]);
+}
+function tile(label, value, suffix, go) {
+  const num = el('span', 'num', '0');
+  const t = el('button', 'tile', null, [num, el('span', 'lab', label)]);
+  t.onclick = () => { buzz(); go(); };
+  requestAnimationFrame(() => countUp(num, value, suffix));
+  return t;
+}
+function renderToday() {
+  const d0 = state.days[0], todayN = d0.items.filter((i) => i.kind === 'lesson').length, weekN = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
+  const nextDay = state.days.find((d) => d.items.some((i) => i.kind === 'lesson' && !i.absent && i.ts > Date.now()));
+  const nx = nextDay && nextDay.items.find((i) => i.kind === 'lesson' && !i.absent && i.ts > Date.now());
+  const go = (k) => () => { tab = k; render(); if (k === 'month' && !month) loadMonth(); };
+  const out = [
+    hero(state.name ? 'Привіт, ' + state.name : 'Сьогодні', d0.d.toUpperCase() + ' ' + d0.date + '. ' + (todayN ? 'Уроків сьогодні: ' + todayN + '.' : 'Сьогодні вільно.'), 'kadet', 'bob', FEAST[d0.md], true),
+    el('div', 'tiles', null, [tile('уроків сьогодні', todayN, '', go('week')), tile('на тижні', weekN, '', go('week')), tile('чекають «так»', state.pending.length, '', () => {}), tile('борг, грн', state.money.debt, '', go('money'))]),
+  ];
+  state.pending.forEach((p) => out.push(askCard(p)));
+  if (nx) out.push(el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', nx.name), el('span', '', nextDay.d + ' ' + nextDay.date + ', ' + nx.t), countdown(nx.ts),
+    el('div', 'btns', null, [btn('Перенести', '', () => moveSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t)), btn('Скасувати', '', () => lessonSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t))])]));
+  else out.push(el('div', 'card', null, [nap(state.students.length ? 'На цьому тижні уроків більше нема.' : 'Учнів ще нема. Додай першого у вкладці «Учні».')]));
+  out.push(dayCard(d0, 0));
+  out.push(el('div', 'btns', null, [btn('Мене сьогодні не буде', '', () => absentSheet(d0)), btn('Урок не відбувся', '', undoSheet)]));
+  return out;
+}
+function undoSheet() {
+  openSheet([el('h2', '', 'Який урок не відбувся?'), el('p', 'soft', 'Поверну його на рахунок учня і попереджу сім\'ю. Тут уроки за останні три дні.')]
+    .concat(state.recent.length ? state.recent.map((l) => { const r = el('button', 'row', null, [el('span', '', l.when + ' · ' + l.name), el('span', 'pill', 'не відбувся')]); r.onclick = () => act({ a: 'undo', id: l.id }); return r; }) : [nap('Проведених уроків за три дні нема.')]));
+}
+function renderWeek() {
+  const total = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
+  const stack = el('div', 'stack', null, state.days.map(dayCard));
+  [...stack.children].forEach((c, i) => c.style.setProperty('--i', i));
+  return [hero('Тиждень', 'Уроків на 7 днів: ' + total + '. Тисни на урок або на назву дня.', 'shpyhun', 'peek', null, true), stack];
+}
+async function loadMonth() {
+  try { month = await api('/api/month?off=' + monthOff); } catch (e) { month = null; }
+  if (tab === 'month') render();
+}
+function renderMonth() {
+  if (!month) return [hero('Місяць', 'Завантажую…', 'shpyhun', 'peek'), el('div', 'skel')];
+  const total = month.days.reduce((a, d) => a + d.items.length, 0);
+  const cal = el('div', 'cal', null, DAYS.slice(1).map((d) => el('span', 'wd', d)));
+  for (let i = 1; i < month.days[0].wd; i++) cal.appendChild(el('span'));
+  month.days.forEach((d, i) => {
+    const c = el('button', 'cell' + (d.today ? ' today' : d.items.length ? ' has' : '') + (d.past ? ' past' : ''), String(d.d), [d.items.length ? el('small', '', String(d.items.length)) : null, FEAST[d.md] ? el('span', 'star', '★') : null]);
+    c.style.setProperty('--i', i);
+    c.onclick = () => { buzz(); openSheet([el('h2', '', d.d + ' ' + month.title.toLowerCase() + ', ' + DAYS[d.wd]), FEAST[d.md] ? el('span', 'feast', '★ ' + FEAST[d.md]) : null]
+      .concat(d.items.length ? d.items.map((x) => el('div', 'row', null, [el('span', '', x.t + ' · ' + x.name), el('span', 'pill' + (x.st === 'done' ? ' ok' : x.st === 'absent' ? ' y' : ''), x.st === 'done' ? 'проведено' : x.st === 'absent' ? 'тебе не буде' : x.st === 'plan' ? 'за розкладом' : 'у плані')])) : [nap('Уроків нема.')])); };
+    cal.appendChild(c);
   });
-  return [hero('Учні', 'Тисни на учня, щоб записати оплату.'), tabs, rows.length ? el('div', 'card', null, rows) : el('div', 'card', null, [el('span', 'soft', 'Учнів ще нема. Напиши боту: Марк, вт чт 16:00, 450')])];
+  const step = (n) => () => { monthOff += n; month = null; render(); loadMonth(); };
+  return [hero('Місяць', 'Уроків: ' + total + '. Зірочка означає привід дня. Тисни на день.', 'shpyhun', 'peek', null, true),
+    el('div', 'card', null, [el('div', 'mnav', null, [btn('‹', '', step(-1)), el('h2', '', month.title), btn('›', '', step(1))]), cal,
+      el('span', 'soft', 'Далі ніж на два тижні показую постійний розклад: переноси й разові уроки з\'являться ближче до дати.')])];
+}
+function studentForm(s) {
+  const name = el('input'), price = el('input'), note = el('textarea');
+  name.value = s ? s.name : ''; name.maxLength = 40; name.placeholder = 'Марк';
+  price.value = s ? s.price : ''; price.inputMode = 'numeric'; price.placeholder = '450';
+  note.value = s ? s.note : ''; note.maxLength = 200; note.placeholder = '7 клас, готуємось до НМТ, мама Ірина';
+  const rows = DAYS.slice(1).map((d, i) => {
+    const cur = s && s.slots.find((x) => x.day === i + 1);
+    const time = el('input'); time.type = 'time'; time.step = 300; time.value = cur ? hm(cur.time) : '16:00'; time.disabled = !cur;
+    const b = btn(d, cur ? 'on' : '', () => { b.classList.toggle('on'); time.disabled = !b.classList.contains('on'); });
+    return { b, time, row: el('div', 'dayrow', null, [b, time]) };
+  });
+  openSheet([el('h2', '', s ? 'Змінити: ' + s.name : 'Новий учень'),
+    el('label', 'field', null, [el('span', 'lab', 'Ім\'я'), name]),
+    el('div', 'field', null, [el('span', 'lab', 'Дні й час. Тисни на день')].concat(rows.map((r) => r.row))),
+    el('label', 'field', null, [el('span', 'lab', 'Ціна уроку, грн'), price]),
+    el('label', 'field', null, [el('span', 'lab', 'Помітка. Бачиш лише ти'), note]),
+    btn(s ? 'Зберегти' : 'Додати учня', 'main wide', () => {
+      const slots = rows.map((r, i) => (r.b.classList.contains('on') && r.time.value ? { day: i + 1, time: toMin(r.time.value) } : null)).filter(Boolean);
+      if (!name.value.trim()) return toast('Напиши ім\'я.');
+      if (!slots.length) return toast('Обери хоча б один день.');
+      if (!/^\d+$/.test(price.value.trim())) return toast('Ціна має бути числом.');
+      act(Object.assign({ a: s ? 'edit' : 'add', name: name.value, price: +price.value, note: note.value, slots }, s ? { id: s.id } : {}));
+    })]);
+}
+function studentSheet(s) {
+  const link = el('div', 'linkbox', s.link);
+  openSheet([el('h2', '', s.name), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
+    el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', s.price + ' грн за урок')]), el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s))]),
+    el('span', 'lab', 'Записати оплату, уроків'),
+    el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))])),
+    el('span', 'lab', s.joined ? 'Підключено до бота: ' + s.joined : 'До бота ще ніхто не підключився'), link,
+    el('div', 'btns', null, [btn('Скопіювати посилання', '', async () => { try { await navigator.clipboard.writeText(s.link); toast('Скопійовано. Перешли учневі.'); } catch (e) { toast('Затисни посилання і скопіюй.'); } }),
+      s.balance < 0 ? btn('Нагадати про борг', '', () => act({ a: 'debt', id: s.id })) : null]),
+    el('div', 'btns', null, [btn('Змінити', '', () => studentForm(s)), btn('Разовий урок', '', async () => {
+      openSheet([el('p', 'soft', 'Шукаю вільні години…')]);
+      const free = state.days.flatMap((d) => d.items.filter((i) => i.kind === 'free').map((i) => ({ ts: i.ts, when: d.d + ' ' + d.date + ' ' + i.t })));
+      slotPicker('Разовий урок: ' + s.name, free, (x) => act({ a: 'extra', id: s.id, ts: x.ts }));
+    }), btn('Прибрати', 'danger', () => openSheet([el('h2', '', 'Прибрати учня ' + s.name + '?'), el('p', 'soft', 'Майбутні уроки зникнуть із розкладу, посилання перестане працювати. Сім\'ю попереджу.' + (s.balance ? ' На рахунку зараз: ' + balanceText(s) + '.' : '')),
+      el('div', 'btns', null, [btn('Так, прибрати', 'danger', () => act({ a: 'del', id: s.id }))])]))])]);
+}
+function studentRow(s) {
+  const r = el('button', 'row', null, [
+    el('span', '', null, [el('b', '', s.name), el('div', 'soft', (s.sched || 'без розкладу') + ' · ' + s.price + ' грн'), s.note ? el('div', 'soft', '✎ ' + s.note) : null]),
+    el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s)),
+  ]);
+  r.onclick = () => { buzz(); studentSheet(s); };
+  return r;
+}
+function renderStudents() {
+  return [hero('Учні', 'Усього: ' + state.students.length + '. Помітки бачиш лише ти.', 'kadet', 'bob', null, true),
+    btn('＋ Додати учня', 'main wide', () => studentForm(null)),
+    state.students.length ? el('div', 'card', null, state.students.map(studentRow)) : el('div', 'card', null, [nap('Учнів ще нема. Тисни «Додати учня».')])];
+}
+function renderMoney() {
+  const m = state.money, debtors = state.students.filter((s) => s.balance < 0), ahead = state.students.filter((s) => s.balance > 0);
+  const a = el('span', 'num', '0'), b = el('span', 'num', '0'), c = el('span', 'num', '0');
+  requestAnimationFrame(() => { countUp(a, m.done); countUp(b, m.earned); countUp(c, m.debt); });
+  return [hero('Гроші', m.month + ': скільки проведено і хто винен.', 'bantyk', 'sway', null, true),
+    el('div', 'tiles', null, [el('div', 'tile', null, [a, el('span', 'lab', 'уроків за місяць')]), el('div', 'tile', null, [b, el('span', 'lab', 'на суму, грн')]),
+      el('div', 'tile', null, [c, el('span', 'lab', 'не оплачено, грн')]), el('div', 'tile', null, [el('span', 'num', String(debtors.length)), el('span', 'lab', 'боржників')])]),
+    el('div', 'card', null, [el('span', 'lab', 'Не оплачено')].concat(debtors.length ? debtors.map((s) => {
+      const r = el('button', 'row', null, [el('span', '', null, [el('b', '', s.name), el('div', 'soft', -s.balance + ' ур. · ' + -s.balance * s.price + ' грн')]), el('span', 'pill red', 'борг ' + -s.balance)]);
+      r.onclick = () => studentSheet(s); return r;
+    }).concat([btn('Нагадати всім боржникам', 'main', () => act({ a: 'debt' }))]) : [el('span', 'soft', 'Боргів нема. Пан Бантик задоволений.')])),
+    ahead.length ? el('div', 'card', null, [el('span', 'lab', 'Оплачено наперед')].concat(ahead.map(studentRow))) : null,
+    el('span', 'soft', 'Рахунок ведеться в уроках: оплата додає, проведений урок знімає один. Сума за місяць рахується за поточною ціною кожного учня.')];
+}
+function settingsSheet() {
+  const s = state.settings, o = state.opts;
+  const row = (key, title, fmt) => el('div', 'field', null, [el('span', 'lab', title), el('div', 'btns', null, o[key].map((v) => btn(fmt(v), s[key] === v ? 'on' : '', async () => { const r = await act({ a: 'set', key, val: v }, true); if (r.ok) settingsSheet(); })))]);
+  openSheet([el('h2', '', 'Налаштування'),
+    row('deadline_h', 'Учень сам переносить не пізніше ніж за', (v) => v + ' год'),
+    row('dur', 'Урок триває', (v) => v + ' хв'),
+    row('work_start', 'Початок робочого дня', (v) => hm(v)),
+    row('work_end', 'Кінець робочого дня', (v) => hm(v)),
+    row('remind_day', 'Нагадування учню', (v) => (v ? 'за день і за годину' : 'лише за годину')),
+    el('p', 'soft', 'Нагадування отримує кожен, хто відкрив посилання учня: сам учень, хтось із батьків або обоє.'),
+    DEMO ? null : btn('Подивитись демо з тестовими даними', '', () => (location.search = '?demo'))]);
 }
 
 function render() {
-  if (!state || state.error) return root.replaceChildren(el('h1', '', 'Дзвоник'), el('div', 'card', null, [el('span', '', (state && state.error) || 'Щось пішло не так.')]));
-  if (state.role === 'none') return root.replaceChildren(el('h1', '', 'Дзвоник'), el('div', 'card', null, [el('span', '', 'Щоб вести свій розклад, напиши боту /start. Якщо ти учень, відкрий посилання від репетитора.')]));
-  root.replaceChildren(...(state.role === 'tutor' ? renderTutor() : renderStudent()));
+  nav.classList.remove('on');
+  if (!state || state.error) return root.replaceChildren(el('h1', '', 'Дзвоник'), el('div', 'card', null, [el('span', '', (state && state.error) || 'Щось пішло не так.'), btn('Спробувати ще', 'main', load)]));
+  if (state.role === 'none') return root.replaceChildren(hero('Дзвоник', 'Розклад уроків без клопоту.'), el('div', 'card', null, [el('span', '', 'Щоб вести свій розклад, напиши боту /start. Якщо ти учень, відкрий посилання від репетитора.'), btn('Подивитись демо', 'main', () => (location.search = '?demo'))]));
+  let out;
+  if (state.role === 'tutor') {
+    nav.classList.add('on'); drawNav();
+    out = { today: renderToday, week: renderWeek, month: renderMonth, students: renderStudents, money: renderMoney }[tab]();
+  } else out = renderStudent();
+  out = out.filter(Boolean);
+  out.forEach((n, i) => n.style.setProperty('--i', i));
+  root.replaceChildren(...out);
+  coach();
 }
+if (DEMO) document.body.classList.add('demo');
 load();
 </script>
 </body>

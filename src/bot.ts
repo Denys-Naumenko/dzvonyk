@@ -4,7 +4,8 @@ import { matchName, overlaps, parseAbsent, parseAdjust, parseExtra, parseMove, p
 import { atDay, DAY_SHORT, dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Cat, Env, esc, kb, send, sendCat, tg } from './tg';
 
-const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Тиждень' }], [{ text: 'Учні' }, { text: 'Гроші' }], [{ text: 'Налаштування' }, { text: 'Допомога' }], [{ text: 'Не відбувся' }, { text: 'Котики' }]], resize_keyboard: true };
+const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Тиждень' }], [{ text: 'Учні' }, { text: 'Гроші' }], [{ text: 'Налаштування' }, { text: 'Допомога' }], [{ text: 'Не відбувся' }, { text: 'Котики' }, { text: 'Демо' }]], resize_keyboard: true };
+const demoButton = (env: Env) => (env.PUBLIC_URL ? { inline_keyboard: [[{ text: 'Відкрити демо', web_app: { url: `${env.PUBLIC_URL}/app/?demo` } }]] } : undefined);
 const CATS: [Cat, string][] = [
   ['kytsia', '<b>Киця.</b> Старша з переносів. Чекає на твоє «так» з обличчям «я все бачу». Хабарі бере лише тунцем.'],
   ['bilyi', '<b>Білий.</b> Відділ нагадувань. Підходить впритул і дихає в камеру, поки учень не згадає про урок.'],
@@ -57,12 +58,17 @@ const HELP = `<b>Як працює Дзвоник</b>
 «Не відбувся»: повернути на рахунок урок, якого не було.
 «Налаштування»: крайній термін переносу, тривалість уроку, робочі години.
 «Котики»: уся команда, яка тут працює.
-Синя кнопка «Дзвоник» зліва внизу: увесь тиждень на одному екрані.`;
+«Демо»: Дзвоник із тестовими учнями й підказками, щоб спробувати без ризику.
+
+<b>6. Екран «Дзвоник»</b>
+Синя кнопка зліва внизу відкриває все те саме кнопками, без набору тексту. Вкладки: «Сьогодні» (цифри дня, найближчий урок, запити на перенос), «Тиждень», «Місяць», «Учні» (додати й змінити учня, оплата, помітка, разовий урок), «Гроші». Шестерня вгорі відкриває налаштування.
+`;
 const STUDENT_HELP = `<b>Як це працює</b>
 
 Я нагадую про урок за день і за годину.
 Щоб перенести чи скасувати урок, натисни кнопку під повідомленням або синю кнопку «Дзвоник» зліва внизу.
 Якщо треба щось сказати репетитору, просто напиши сюди, я передам.
+На екрані «Дзвоник» також є відлік до уроку, кнопка «Буду», стан запиту на перенос та історія уроків і оплат.
 Новий час обираєш із вільних годин репетитора. Урок переїде, коли репетитор підтвердить.
 Там же видно, скільки уроків оплачено.`;
 
@@ -83,9 +89,10 @@ export async function handleUpdate(env: Env, u: any) {
     const me = await c.getTutor(env, uid), mine = await c.studentsOfContact(env, uid);
     if (me && !(await kidOnly(env, me, mine))) return greet(env, uid);
     if (mine.length) return studentHome(env, uid, now);
-    return send(env, uid, 'Привіт! Я <b>Дзвоник</b>, тримаю розклад уроків. Хто ти?', kb([[b('Я репетитор', 'role:t')], [b('Я учень або хтось із батьків', 'role:s')]]));
+    return send(env, uid, 'Привіт! Я <b>Дзвоник</b>, тримаю розклад уроків. Хто ти?', { inline_keyboard: [[b('Я репетитор', 'role:t')], [b('Я учень або хтось із батьків', 'role:s')], ...(demoButton(env)?.inline_keyboard ?? [])] });
   }
 
+  if (text === 'Демо' || text === '/demo') return send(env, uid, 'Демо показує Дзвоник із тестовими учнями й веде за руку: спершу екран репетитора, потім екран учня. Нічого не зберігається, справжній розклад не зміниться.', demoButton(env));
   if (text === 'Котики' || text === '/cats') {
     for (const [cat, about] of CATS) await sendCat(env, uid, cat, about);
     return;
@@ -147,18 +154,7 @@ export async function handleUpdate(env: Env, u: any) {
   if (rs) {
     const s = matchName(students, rs.name);
     if (!s) return notFound(env, uid, rs.name);
-    const busy = await clash(env, t, rs.slots, now, s.id);
-    if (busy) return send(env, uid, busy);
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM regular WHERE student_id = ?').bind(s.id),
-      ...rs.slots.map((x) => env.DB.prepare('INSERT INTO regular(student_id, weekday, time_min) VALUES(?,?,?)').bind(s.id, x.day, x.time)),
-      env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND extra = 0 AND start_ts > ?)").bind(s.id, now),
-      env.DB.prepare("DELETE FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND extra = 0 AND start_ts > ?").bind(s.id, now),
-    ]);
-    await c.materialize(env, now, t.id);
-    const sched = await c.schedText(env, s.id);
-    await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: новий постійний розклад, <b>${sched}</b>.`);
-    return send(env, uid, `Новий постійний розклад ${esc(s.name)}: <b>${sched}</b>. Разові уроки й ті, що ви вже перенесли окремо, лишились на своїх місцях.`);
+    return send(env, uid, (await reschedule(env, t, s, rs.slots, now)).msg);
   }
 
   const ex = parseExtra(text);
@@ -253,7 +249,7 @@ export async function handleUpdate(env: Env, u: any) {
 }
 
 /** Says who already has one of these weekly hours, or returns nothing when all are free. */
-async function clash(env: Env, t: c.Tutor, slots: Slot[], now: number, exceptStudent = 0): Promise<string | null> {
+export async function clash(env: Env, t: c.Tutor, slots: Slot[], now: number, exceptStudent = 0): Promise<string | null> {
   for (const x of slots) {
     const hit = await env.DB.prepare(
       `SELECT s.name FROM regular r JOIN students s ON s.id = r.student_id
@@ -273,7 +269,7 @@ async function clash(env: Env, t: c.Tutor, slots: Slot[], now: number, exceptStu
   return null;
 }
 
-async function addStudentCore(env: Env, t: c.Tutor, st: { name: string; slots: Slot[]; price: number }, now: number): Promise<string> {
+export async function addStudentCore(env: Env, t: c.Tutor, st: { name: string; slots: Slot[]; price: number }, now: number): Promise<string> {
   const busy = await clash(env, t, st.slots, now);
   if (busy) return `<b>${esc(st.name)}</b> не додав. ${busy}`;
   const code = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
@@ -331,7 +327,7 @@ async function money(env: Env, t: c.Tutor, now: number) {
     debt.length ? kb([[b('Нагадати боржникам', 'debt')]]) : undefined);
 }
 
-const OPTS: Record<string, number[]> = { deadline_h: [6, 12, 24], dur: [45, 60, 90], work_start: [480, 540, 600, 720, 840], work_end: [1080, 1200, 1260, 1320], remind_day: [1, 0] };
+export const OPTS: Record<string, number[]> = { deadline_h: [6, 12, 24], dur: [45, 60, 90], work_start: [480, 540, 600, 720, 840], work_end: [1080, 1200, 1260, 1320], remind_day: [1, 0] };
 function settingsView(t: c.Tutor) {
   const opt = (key: string, cur: number, f: (v: number) => string) => OPTS[key].map((v) => b((v === cur ? '● ' : '') + f(v), `set:${key}:${v}`));
   return {
@@ -423,13 +419,7 @@ async function onCallback(env: Env, q: any, now: number) {
     await answer();
     if (a === 'del') return replace(`Прибрати учня <b>${esc(s.name)}</b>? Його майбутні уроки зникнуть із розкладу, посилання перестане працювати.${s.balance ? `\nНа рахунку зараз: ${c.balanceText(s)}. Після цього я його не показуватиму.` : ''}`,
       kb([[b('Так, прибрати', `delok:${s.id}`), b('Ні, лишити', 'no')]]));
-    await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор завершив заняття в цьому боті. Майбутні уроки прибрано з розкладу.`);
-    await env.DB.batch([
-      env.DB.prepare('UPDATE students SET active = 0 WHERE id = ?').bind(id),
-      env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ?)").bind(id),
-      env.DB.prepare("UPDATE lessons SET status = 'cancelled' WHERE student_id = ? AND status = 'planned'").bind(id),
-    ]);
-    return replace(`Прибрав учня ${esc(s.name)} і його майбутні уроки.`);
+    return replace(await removeStudent(env, s));
   }
   if (a === 'late') {
     const l = await c.getLesson(env, id);
@@ -442,20 +432,13 @@ async function onCallback(env: Env, q: any, now: number) {
     return replace(`Урок ${esc(l.sname)} ${label(l.start_ts)} зараховано в оплату.`);
   }
   if (a === 'debt') {
-    const debt = (await c.studentsOf(env, t.id)).filter((s) => s.balance < 0);
-    const missed: string[] = [];
-    for (const s of debt)
-      if (!(await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: нагадування про оплату. Не оплачено ${-s.balance} ур., ${-s.balance * s.price} грн.`))) missed.push(s.name);
-    await answer(`Нагадав: ${debt.length - missed.length}`);
-    return missed.length ? send(env, uid, `Не підключені до бота, нагадай сам: ${missed.map(esc).join(', ')}.`) : undefined;
+    const r = await remindDebtors(env, t);
+    await answer(`Нагадав: ${r.sent}`);
+    return r.missed.length ? send(env, uid, `Не підключені до бота, нагадай сам: ${r.missed.map(esc).join(', ')}.`) : undefined;
   }
-  if (a === 'set' && OPTS[x]?.includes(+y)) {
-    if (x === 'dur' && +y > t.dur) {
-      const ls = await c.lessonsOfTutor(env, t.id, now, now + 15 * 86400000);
-      const tight = ls.find((l, i) => i > 0 && l.start_ts - ls[i - 1].start_ts < +y * 60000);
-      if (tight) return answer(`Не можу: урок ${tight.sname} ${label(tight.start_ts)} стоїть ближче ніж за ${y} хв до попереднього. Спершу розведи їх.`, true);
-    }
-    await env.DB.prepare(`UPDATE tutors SET ${x} = ? WHERE id = ?`).bind(+y, t.id).run();
+  if (a === 'set') {
+    const r = await setOption(env, t, x, +y, now);
+    if (!r.ok) return answer(r.msg, true);
     const v = settingsView((await c.getTutor(env, uid))!);
     await answer('Збережено');
     return replace(v.text, v.markup);
@@ -471,4 +454,50 @@ async function onCallback(env: Env, q: any, now: number) {
   if (a === 'un') { const r = await c.undoLesson(env, id, t.id); await answer(); return replace(r.msg); }
   if (a === 'mf') { const r = await c.forceMoveNotify(env, id, t.id, now); await answer(); return replace(r.msg); }
   return answer();
+}
+
+/** A new permanent weekly schedule for one student. One-off and already moved lessons stay where they are. */
+export async function reschedule(env: Env, t: c.Tutor, s: c.Student, slots: Slot[], now: number): Promise<c.Result> {
+  const busy = await clash(env, t, slots, now, s.id);
+  if (busy) return { ok: false, msg: busy };
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM regular WHERE student_id = ?').bind(s.id),
+    ...slots.map((x) => env.DB.prepare('INSERT INTO regular(student_id, weekday, time_min) VALUES(?,?,?)').bind(s.id, x.day, x.time)),
+    env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND extra = 0 AND start_ts > ?)").bind(s.id, now),
+    env.DB.prepare("DELETE FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND extra = 0 AND start_ts > ?").bind(s.id, now),
+  ]);
+  await c.materialize(env, now, t.id);
+  const sched = await c.schedText(env, s.id);
+  await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: новий постійний розклад, <b>${sched}</b>.`);
+  return { ok: true, msg: `Новий постійний розклад ${esc(s.name)}: <b>${sched}</b>. Разові уроки й ті, що ви вже перенесли окремо, лишились на своїх місцях.` };
+}
+
+export async function removeStudent(env: Env, s: c.Student): Promise<string> {
+  await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор завершив заняття в цьому боті. Майбутні уроки прибрано з розкладу.`);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE students SET active = 0 WHERE id = ?').bind(s.id),
+    env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ?)").bind(s.id),
+    env.DB.prepare("UPDATE lessons SET status = 'cancelled' WHERE student_id = ? AND status = 'planned'").bind(s.id),
+  ]);
+  return `Прибрав учня ${esc(s.name)} і його майбутні уроки.`;
+}
+
+export async function remindDebtors(env: Env, t: c.Tutor, onlyId = 0) {
+  const debt = (await c.studentsOf(env, t.id)).filter((s) => s.balance < 0 && (!onlyId || s.id === onlyId));
+  const missed: string[] = [];
+  for (const s of debt)
+    if (!(await c.notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: нагадування про оплату. Не оплачено ${-s.balance} ур., ${-s.balance * s.price} грн.`))) missed.push(s.name);
+  return { sent: debt.length - missed.length, missed };
+}
+
+/** Settings take only the offered values; a longer lesson must not make existing lessons overlap. */
+export async function setOption(env: Env, t: c.Tutor, key: string, val: number, now: number): Promise<c.Result> {
+  if (!OPTS[key]?.includes(val)) return { ok: false, msg: '' };
+  if (key === 'dur' && val > t.dur) {
+    const ls = await c.lessonsOfTutor(env, t.id, now, now + 15 * 86400000);
+    const tight = ls.find((l, i) => i > 0 && l.start_ts - ls[i - 1].start_ts < val * 60000);
+    if (tight) return { ok: false, msg: `Не можу: урок ${tight.sname} ${label(tight.start_ts)} стоїть ближче ніж за ${val} хв до попереднього. Спершу розведи їх.` };
+  }
+  await env.DB.prepare(`UPDATE tutors SET ${key} = ? WHERE id = ?`).bind(val, t.id).run();
+  return { ok: true, msg: 'Збережено.' };
 }
