@@ -1,12 +1,12 @@
 // Everything that reads or changes the schedule. The chat and the Mini App both call these.
 import { freeSlots, overlaps } from './logic';
-import { dateKey, dayStart, hm, label, minutesOf, parts } from './time';
+import { atDay, dateKey, dayStart, hm, label, minutesOf, parts } from './time';
 import { b, Cat, Env, esc, kb, send, sendCat } from './tg';
 
 export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null };
 export type Student = { id: number; tutor_id: number; name: string; price: number; code: string; balance: number };
-export type Lesson = { id: number; tutor_id: number; student_id: number; origin_ts: number; start_ts: number; status: string; sname: string; price: number };
-export type Result = { ok: boolean; msg: string };
+export type Lesson = { id: number; tutor_id: number; student_id: number; origin_ts: number; start_ts: number; status: string; sname: string; price: number; r24: number; r1: number; confirmed: number; absent: number; extra: number };
+export type Result = { ok: boolean; msg: string; moveId?: number };
 const H = 3600000;
 
 const all = async <T>(env: Env, sql: string, ...a: unknown[]) => (await env.DB.prepare(sql).bind(...a).all<T>()).results;
@@ -29,7 +29,9 @@ export const lessonsOfStudent = (env: Env, studentId: number, now: number) =>
 export const pendingMoves = (env: Env, tutorId: number) =>
   all<{ id: number; lesson_id: number; new_ts: number; by: string; sname: string }>(env,
     `SELECT m.id, m.lesson_id, m.new_ts, m.by, s.name sname FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id
-     WHERE l.tutor_id = ? AND m.status = 'pending'`, tutorId);
+     WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned'`, tutorId);
+export const isContact = async (env: Env, tgId: number, studentId: number) =>
+  !!(await one(env, 'SELECT 1 x FROM contacts WHERE tg_id = ? AND student_id = ?', tgId, studentId));
 
 export async function notifyStudent(env: Env, studentId: number, text: string, markup?: unknown, cat?: Cat) {
   const ids = await all<{ tg_id: number }>(env, 'SELECT tg_id FROM contacts WHERE student_id = ?', studentId);
@@ -52,7 +54,7 @@ export async function materialize(env: Env, now: number, tutorId?: number) {
   for (let n = 0; n < 14; n++) {
     const ds = dayStart(now, n), wd = parts(ds).wd;
     for (const r of rows) {
-      const ts = ds + r.time_min * 60000;
+      const ts = atDay(ds, r.time_min);
       if (r.weekday === wd && ts > now)
         stmts.push(env.DB.prepare('INSERT OR IGNORE INTO lessons(tutor_id, student_id, origin_ts, start_ts) VALUES(?,?,?,?)').bind(r.tutor_id, r.student_id, ts, ts));
     }
@@ -64,7 +66,7 @@ export async function materialize(env: Env, now: number, tutorId?: number) {
 export async function busyOf(env: Env, tutorId: number, from: number, to: number, exceptLesson = 0): Promise<number[]> {
   const l = await all<{ start_ts: number }>(env, "SELECT start_ts FROM lessons WHERE tutor_id = ? AND status = 'planned' AND id != ? AND start_ts >= ? AND start_ts < ?", tutorId, exceptLesson, from - 4 * H, to);
   const m = await all<{ new_ts: number }>(env,
-    "SELECT m.new_ts FROM moves m JOIN lessons l ON l.id = m.lesson_id WHERE l.tutor_id = ? AND m.status = 'pending' AND m.lesson_id != ?", tutorId, exceptLesson);
+    "SELECT m.new_ts FROM moves m JOIN lessons l ON l.id = m.lesson_id WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned' AND m.lesson_id != ?", tutorId, exceptLesson);
   return [...l.map((x) => x.start_ts), ...m.map((x) => x.new_ts)];
 }
 
@@ -80,13 +82,60 @@ export async function freeFor(env: Env, t: Tutor, now: number, days = 7, exceptL
   return out;
 }
 
-export function slotButtons(lessonId: number, slots: number[]) {
+/** Step one of picking a new time: the days that still have free hours. */
+export function dayButtons(lessonId: number, slots: number[]) {
+  const days: number[] = [];
+  for (const ts of slots) { const d = dayStart(ts); if (!days.includes(d)) days.push(d); }
   const rows: ReturnType<typeof b>[][] = [];
-  slots.slice(0, 12).forEach((ts, i) => {
+  days.slice(0, 10).forEach((d, i) => {
     if (i % 2 === 0) rows.push([]);
-    rows[rows.length - 1].push(b(label(ts), `ms:${lessonId}:${ts / 60000}`));
+    rows[rows.length - 1].push(b(label(d).slice(0, 8), `dd:${lessonId}:${d / 60000}`));
   });
   return kb(rows);
+}
+
+/** Step two: the free hours of one day. */
+export function slotButtons(lessonId: number, slots: number[]) {
+  const rows: ReturnType<typeof b>[][] = [];
+  slots.slice(0, 24).forEach((ts, i) => {
+    if (i % 3 === 0) rows.push([]);
+    rows[rows.length - 1].push(b(hm(minutesOf(ts)), `ms:${lessonId}:${ts / 60000}`));
+  });
+  return kb(rows);
+}
+
+/** The tutor will be away on the day that starts at `ds`: nobody is charged, everyone gets to pick another time. */
+export async function markAbsent(env: Env, t: Tutor, ds: number, now: number): Promise<string> {
+  const ls = await lessonsOfTutor(env, t.id, Math.max(ds, now), dayStart(ds, 1));
+  if (!ls.length) return 'На цей день уроків уже нема.';
+  await run(env, `UPDATE lessons SET absent = 1 WHERE tutor_id = ? AND id IN (${ls.map((l) => l.id).join(',')})`, t.id);
+  const reached: string[] = [], missed: string[] = [];
+  for (const l of ls) {
+    const free = await freeFor(env, t, now, 10, l.id, ds);
+    const n = await notifyStudent(env, l.student_id,
+      `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Обери інший день:`, dayButtons(l.id, free));
+    (n ? reached : missed).push(esc(l.sname));
+  }
+  return [
+    'Ці уроки не відбудуться і в оплату не підуть.',
+    reached.length ? `Написав: ${reached.join(', ')}. Кожен обере новий час, а ти підтвердиш.` : '',
+    missed.length ? `Не підключені до бота, попередь сам: ${missed.join(', ')}.` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export const recentDone = (env: Env, tutorId: number, now: number) =>
+  all<Lesson>(env, `${LESSON} WHERE l.tutor_id = ? AND l.status = 'done' AND l.start_ts > ? ORDER BY l.start_ts DESC LIMIT 12`, tutorId, now - 72 * H);
+
+/** A lesson was counted as held but did not happen: give the lesson back. */
+export async function undoLesson(env: Env, lessonId: number, tutorId: number): Promise<Result> {
+  const l = await getLesson(env, lessonId);
+  if (!l || l.tutor_id !== tutorId || l.status !== 'done') return { ok: false, msg: 'Цей урок уже виправлено.' };
+  await env.DB.batch([
+    env.DB.prepare("UPDATE lessons SET status = 'cancelled' WHERE id = ? AND status = 'done'").bind(l.id),
+    env.DB.prepare('UPDATE students SET balance = balance + 1 WHERE id = ?').bind(l.student_id),
+  ]);
+  await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: урок ${label(l.start_ts)} не відбувся, в оплату він не рахується.`);
+  return { ok: true, msg: `Урок ${esc(l.sname)} ${label(l.start_ts)} позначив як такий, що не відбувся. Повернув 1 урок на рахунок.` };
 }
 
 export async function requestMove(env: Env, lessonId: number, newTs: number, by: 'student' | 'tutor', now: number): Promise<Result> {
@@ -94,10 +143,11 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
   if (!l || l.status !== 'planned' || l.start_ts <= now) return { ok: false, msg: 'Цього уроку вже нема в розкладі.' };
   const t = (await getTutor(env, l.tutor_id))!;
   if (newTs <= now) return { ok: false, msg: 'Цей час уже минув.' };
-  if (by === 'student' && l.start_ts - now < t.deadline_h * H)
+  if (by === 'student' && !l.absent && l.start_ts - now < t.deadline_h * H)
     return { ok: false, msg: `До уроку менше ніж ${t.deadline_h} год, самому переносити вже запізно. Напиши репетитору напряму.` };
   const busy = await busyOf(env, t.id, newTs - 4 * H, newTs + 4 * H, l.id);
   if (busy.some((x) => overlaps(x, newTs, t.dur))) return { ok: false, msg: `На ${label(newTs)} уже зайнято. Обери інший час.` };
+  if (by === 'student' && !(await freeFor(env, t, now, 14, l.id)).includes(newTs)) return { ok: false, msg: 'Цей час недоступний. Обери один із запропонованих.' };
   await run(env, "UPDATE moves SET status = 'declined' WHERE lesson_id = ? AND status = 'pending'", l.id);
   const mv = await run(env, 'INSERT INTO moves(lesson_id, new_ts, by, created) VALUES(?,?,?,?)', l.id, newTs, by, now);
   const id = mv.meta.last_row_id;
@@ -106,14 +156,32 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
     await sendCat(env, t.id, 'kytsia', `<b>${esc(l.sname)}</b> хоче перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Киця чекає на твою відповідь.`, yesNo);
     return { ok: true, msg: `Запит надіслано. Поки репетитор не підтвердить, урок лишається ${label(l.start_ts)}.` };
   }
-  const n = await notifyStudent(env, l.student_id, `Репетитор пропонує перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Підходить?`, yesNo);
-  return { ok: true, msg: n ? `Написав: ${esc(l.sname)}. Чекаю на «так». До того урок лишається ${label(l.start_ts)}.` : `${esc(l.sname)} ще не підключився до бота, тому переніс одразу.` , ...(n ? {} : await forceMove(env, id)) };
+  const n = await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: репетитор пропонує перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Підходить?`, yesNo);
+  if (!n) {
+    await forceMove(env, id);
+    return { ok: true, msg: `${esc(l.sname)} ще не підключився до бота, тому переніс одразу на <b>${label(newTs)}</b>.` };
+  }
+  return { ok: true, moveId: id, msg: `Написав: ${esc(l.sname)}. Чекаю на «так». До того урок лишається ${label(l.start_ts)}.` };
 }
 
-async function forceMove(env: Env, moveId: number) {
+/** The tutor already agreed by phone: move now and just tell the family. */
+export async function forceMoveNotify(env: Env, moveId: number, tutorId: number, now: number): Promise<Result> {
+  const m = await one<{ id: number; lesson_id: number; new_ts: number; status: string }>(env, 'SELECT * FROM moves WHERE id = ?', moveId);
+  if (!m || m.status !== 'pending') return { ok: false, msg: 'Цей запит уже закрито.' };
+  const l = await getLesson(env, m.lesson_id);
+  if (!l || l.tutor_id !== tutorId || l.status !== 'planned') return { ok: false, msg: 'Цього уроку вже нема в розкладі.' };
+  const t = (await getTutor(env, tutorId))!;
+  const taken = await all<{ start_ts: number }>(env, "SELECT start_ts FROM lessons WHERE tutor_id = ? AND status = 'planned' AND id != ?", t.id, l.id);
+  if (m.new_ts <= now || taken.some((x) => overlaps(x.start_ts, m.new_ts, t.dur))) return { ok: false, msg: 'Цей час уже недоступний.' };
+  await forceMove(env, m.id);
+  await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: урок перенесено на <b>${label(m.new_ts)}</b>.`);
+  return { ok: true, msg: `Переніс: ${esc(l.sname)}, <b>${label(m.new_ts)}</b>. Учня попередив.` };
+}
+
+export async function forceMove(env: Env, moveId: number) {
   const m = await one<{ lesson_id: number; new_ts: number }>(env, 'SELECT * FROM moves WHERE id = ?', moveId);
   if (m) await env.DB.batch([
-    env.DB.prepare("UPDATE lessons SET start_ts = ?, r24 = 0, r1 = 0, confirmed = 0 WHERE id = ?").bind(m.new_ts, m.lesson_id),
+    env.DB.prepare("UPDATE lessons SET start_ts = ?, r24 = 0, r1 = 0, confirmed = 0, absent = 0 WHERE id = ?").bind(m.new_ts, m.lesson_id),
     env.DB.prepare("UPDATE moves SET status = 'accepted' WHERE id = ?").bind(moveId),
   ]);
   return {};
@@ -123,7 +191,7 @@ export async function resolveMove(env: Env, moveId: number, accept: boolean, act
   const m = await one<{ id: number; lesson_id: number; new_ts: number; by: string; status: string }>(env, 'SELECT * FROM moves WHERE id = ?', moveId);
   if (!m || m.status !== 'pending') return { ok: false, msg: 'Цей запит уже закрито.' };
   const l = await getLesson(env, m.lesson_id);
-  if (!l || l.status !== 'planned') return { ok: false, msg: 'Цього уроку вже нема в розкладі.' };
+  if (!l || l.status !== 'planned' || l.start_ts <= now) return { ok: false, msg: 'Цього уроку вже нема в розкладі.' };
   const isTutor = actor === l.tutor_id;
   const isContact = !!(await one(env, 'SELECT 1 x FROM contacts WHERE tg_id = ? AND student_id = ?', actor, l.student_id));
   if ((m.by === 'student' && !isTutor) || (m.by === 'tutor' && !isContact)) return { ok: false, msg: 'Підтвердити має інша сторона.' };
@@ -155,7 +223,7 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
     env.DB.prepare("UPDATE moves SET status = 'declined' WHERE lesson_id = ? AND status = 'pending'").bind(l.id),
   ]);
   if (byTutor) {
-    await notifyStudent(env, l.student_id, `Урок ${label(l.start_ts)} скасовано репетитором. В оплату він не рахується.`);
+    await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: урок ${label(l.start_ts)} скасовано репетитором. В оплату він не рахується.`);
     return { ok: true, msg: `Скасував урок ${esc(l.sname)} ${label(l.start_ts)}.` };
   }
   const late = l.start_ts - now < t.deadline_h * H;
@@ -177,7 +245,7 @@ export async function todayText(env: Env, t: Tutor, now: number) {
   if (!ls.length) return 'Сьогодні уроків більше нема.';
   const mv = await pendingMoves(env, t.id);
   return `<b>Сьогодні уроків: ${ls.length}</b>\n` + ls.map((l) =>
-    `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ', просить перенести' : ''}`).join('\n');
+    `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
 }
 
 export async function weekText(env: Env, t: Tutor, now: number) {
@@ -189,7 +257,7 @@ export async function weekText(env: Env, t: Tutor, now: number) {
     const day = ls.filter((l) => l.start_ts >= ds && l.start_ts < de);
     const head = `<b>${['', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'НД'][p.wd]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}</b>${n === 0 ? ' (сьогодні)' : ''}`;
     out.push(`\n${head}\n` + (day.length
-      ? day.map((l) => `${hm(minutesOf(l.start_ts))} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ' (просить перенести)' : ''}${l.start_ts !== l.origin_ts ? ' (перенесено)' : ''}`).join('\n')
+      ? day.map((l) => `${hm(minutesOf(l.start_ts))} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ' (просить перенести)' : ''}${l.extra ? ' (разовий)' : l.start_ts !== l.origin_ts ? ' (перенесено)' : ''}${l.absent ? ' (тебе не буде)' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n')
       : 'уроків нема'));
   }
   return out.join('\n');
@@ -198,23 +266,33 @@ export async function weekText(env: Env, t: Tutor, now: number) {
 /** Runs every 10 minutes: new lessons, finished lessons, reminders, morning digest. */
 export async function cron(env: Env, now: number) {
   await materialize(env, now);
-  await run(env, "UPDATE moves SET status = 'declined' WHERE status = 'pending' AND new_ts < ?", now);
+  await run(env, "UPDATE moves SET status = 'declined' WHERE status = 'pending' AND (new_ts < ? OR lesson_id IN (SELECT id FROM lessons WHERE status != 'planned' OR start_ts < ?))", now, now);
   const tutors = await all<Tutor>(env, 'SELECT * FROM tutors');
-  for (const t of tutors) {
-    const done = await all<{ id: number; student_id: number }>(env, "SELECT id, student_id FROM lessons WHERE tutor_id = ? AND status = 'planned' AND start_ts + ? < ?", t.id, t.dur * 60000, now);
-    for (const l of done) await env.DB.batch([
-      env.DB.prepare("UPDATE lessons SET status = 'done' WHERE id = ?").bind(l.id),
-      env.DB.prepare('UPDATE students SET balance = balance - 1 WHERE id = ?').bind(l.student_id),
-    ]);
+  // One tutor's failure must not stop reminders for the others.
+  for (const t of tutors) try { await cronTutor(env, t, now); } catch (e) { console.log('cron failed for tutor', t.id, String(e)); }
+}
+
+async function cronTutor(env: Env, t: Tutor, now: number) {
+  {
+    const done = await all<{ id: number; student_id: number; absent: number }>(env, "SELECT id, student_id, absent FROM lessons WHERE tutor_id = ? AND status = 'planned' AND start_ts + ? < ?", t.id, t.dur * 60000, now);
+    for (const l of done) {
+      if (l.absent) { await run(env, "UPDATE lessons SET status = 'cancelled' WHERE id = ? AND status = 'planned'", l.id); continue; }
+      const upd = await run(env, "UPDATE lessons SET status = 'done' WHERE id = ? AND status = 'planned'", l.id);
+      if (upd.meta.changes) await run(env, 'UPDATE students SET balance = balance - 1 WHERE id = ?', l.student_id);
+    }
     const soon = await lessonsOfTutor(env, t.id, now, now + 24 * H);
-    for (const l of soon as (Lesson & { r24: number; r1: number })[]) {
+    const asked = (await pendingMoves(env, t.id)).map((m) => m.lesson_id);
+    for (const l of soon) {
+      if (l.absent) continue;
       const left = l.start_ts - now;
       if (left <= 65 * 60000 && !l.r1) {
         await run(env, 'UPDATE lessons SET r1 = 1, r24 = 1 WHERE id = ?', l.id);
-        await notifyStudent(env, l.student_id, `Через годину урок: <b>${label(l.start_ts)}</b>.`);
-      } else if (left > 2 * H && !l.r24 && t.remind_day) {
+        await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: через годину урок, ${label(l.start_ts)}.`);
+      } else if (left > 2 * H && !l.r24 && t.remind_day && !asked.includes(l.id)) {
         await run(env, 'UPDATE lessons SET r24 = 1 WHERE id = ?', l.id);
-        await notifyStudent(env, l.student_id, `Нагадую про урок: <b>${label(l.start_ts)}</b>. Білий стежить. Будеш?`, kb([[b('Буду', `ok:${l.id}`), b('Перенести', `mv:${l.id}`)]]), 'bilyi');
+        const keys = [b('Буду', `ok:${l.id}`)];
+        if (left >= t.deadline_h * H) keys.push(b('Перенести', `mv:${l.id}`));
+        await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: нагадую про урок ${label(l.start_ts)}. Білий стежить. Будеш?`, kb([keys]), 'bilyi');
       }
     }
     const p = parts(now), key = dateKey(now);

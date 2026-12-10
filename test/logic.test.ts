@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSlots, matchName, parseAbsent, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
+import { freeSlots, matchName, parseAbsent, parseAdjust, parsePrice, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -28,6 +28,14 @@ describe('parsing', () => {
     expect(parseStudent('Оля, вт чт, 500')).toBeNull();
     expect(parseStudent('Оля, вт 16:00, привіт')).toBeNull();
   });
+  it('move is strict about what it understood', () => {
+    expect(parseMove('перенеси Марка на завтра о 15')).toEqual({ name: 'марка', fromDay: null, toDay: null, toOffset: 1, time: 900 });
+    expect(parseMove('перенеси Марка на четвер о 25')).toBeNull();
+    expect(parseMove('перенеси Марка на четвер о 1730')).toBeNull();
+    expect(parseMove('перенеси Марка на четвер на 18 грудня')).toBeNull();
+    expect(parseMove('перенеси Марка на четвер о 17-30')?.time).toBe(1050);
+    expect(parseExtra('додай Марку урок у суботу о 1230')).toBeNull();
+  });
   it('new schedule and extra lesson', () => {
     expect(parseReschedule('Марк тепер вт 17:00 чт 18:00')).toEqual({ name: 'марк', slots: [{ day: 2, time: 1020 }, { day: 4, time: 1080 }] });
     expect(parseReschedule('Марк тепер молодець')).toBeNull();
@@ -35,14 +43,21 @@ describe('parsing', () => {
     expect(parseExtra('додай Олі урок пт 15:30')).toEqual({ name: 'олі', day: 5, time: 930 });
   });
   it('move', () => {
-    expect(parseMove('Перенеси Марка з вівторка на четвер о 17')).toEqual({ name: 'марка', fromDay: 2, toDay: 4, time: 1020 });
-    expect(parseMove('перенеси Олю на пт 15:30')).toEqual({ name: 'олю', fromDay: null, toDay: 5, time: 930 });
-    expect(parseMove('перенеси Соню на середу')).toEqual({ name: 'соню', fromDay: null, toDay: 3, time: null });
+    expect(parseMove('Перенеси Марка з вівторка на четвер о 17')).toMatchObject({ name: 'марка', fromDay: 2, toDay: 4, time: 1020 });
+    expect(parseMove('перенеси Олю на пт 15:30')).toMatchObject({ name: 'олю', fromDay: null, toDay: 5, time: 930 });
+    expect(parseMove('перенеси Соню на середу')).toMatchObject({ name: 'соню', fromDay: null, toDay: 3, time: null });
   });
   it('absent and paid', () => {
-    expect(parseAbsent("у п'ятницю мене не буде")).toBe(5);
-    expect(parseAbsent('мене нема в середу')).toBe(3);
+    expect(parseAbsent("у п'ятницю мене не буде")).toEqual({ wd: 5 });
+    expect(parseAbsent('мене нема в середу')).toEqual({ wd: 3 });
+    expect(parseAbsent('завтра мене не буде')).toEqual({ offset: 1 });
     expect(parseAbsent('що в мене в середу')).toBeNull();
+    expect(parseAbsent('Марка нема у вівторок')).toBeNull();
+    expect(parseAbsent("У Марка в п'ятницю не буде уроку")).toBeNull();
+    expect(parsePaid('Марк заплатив 4000')).toEqual({ name: 'марк', n: 4000 });
+    expect(parseAdjust('Марк мінус 3')).toEqual({ name: 'марк', op: 'мінус', n: 3 });
+    expect(parseAdjust('Марк баланс 5')).toEqual({ name: 'марк', op: 'баланс', n: 5 });
+    expect(parsePrice('Марк ціна 500')).toEqual({ name: 'марк', price: 500 });
     expect(parsePaid('Марк заплатив 8')).toEqual({ name: 'марк', n: 8 });
     expect(parsePaid('Соня оплатила за 4')).toEqual({ name: 'соня', n: 4 });
   });
@@ -52,6 +67,7 @@ describe('parsing', () => {
     expect(matchName(l, 'олю')?.name).toBe('Оля');
     expect(matchName(l, 'Соню')?.name).toBe('Соня');
     expect(matchName(l, 'Петра')).toBeNull();
+    expect(matchName([{ name: 'Марк Петренко' }, { name: 'Оля К.' }], 'Марка')?.name).toBe('Марк Петренко');
   });
 });
 

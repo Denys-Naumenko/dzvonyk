@@ -2,10 +2,10 @@ export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHO
 
 export async function tg(env: Env, method: string, body: unknown): Promise<any> {
   const base = env.TG_API ?? 'https://api.telegram.org';
-  const r = await fetch(`${base}/bot${env.BOT_TOKEN}/${method}`, {
+  // A network error on one message must not abort the whole update or cron run.
+  const j: any = await fetch(`${base}/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
-  const j: any = await r.json().catch(() => ({}));
+  }).then((r) => r.json()).catch((e) => ({ ok: false, description: String(e) }));
   if (!j.ok) console.log('tg error', method, JSON.stringify(j));
   return j;
 }

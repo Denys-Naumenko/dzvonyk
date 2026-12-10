@@ -100,7 +100,7 @@ async function api(path, body) {
 async function act(body) {
   const r = await api('/api/act', body);
   closeSheet();
-  toast(r.msg || 'Готово');
+  toast(r.msg || r.error || 'Готово');
   load();
 }
 async function load() {

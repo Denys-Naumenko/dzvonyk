@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS lessons(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, student_id INTEGER NOT NULL,
   origin_ts INTEGER NOT NULL, start_ts INTEGER NOT NULL, status TEXT DEFAULT 'planned',
   r24 INTEGER DEFAULT 0, r1 INTEGER DEFAULT 0, confirmed INTEGER DEFAULT 0,
+  absent INTEGER DEFAULT 0, extra INTEGER DEFAULT 0,
   UNIQUE(student_id, origin_ts));
 CREATE INDEX IF NOT EXISTS lessons_tutor ON lessons(tutor_id, start_ts);
 CREATE TABLE IF NOT EXISTS moves(

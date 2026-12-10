@@ -31,11 +31,17 @@ export function minutesOf(ts: number) { const p = parts(ts); return p.h * 60 + p
 export function label(ts: number) { const p = parts(ts); return `${DAY_SHORT[p.wd]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')} ${hm(p.h * 60 + p.mi)}`; }
 export function dateKey(ts: number) { const p = parts(ts); return `${p.y}-${p.m}-${p.d}`; }
 
+/** A Kyiv wall-clock time on the day that starts at `ds`. Correct on days when the clocks change. */
+export function atDay(ds: number, min: number): number {
+  const p = parts(ds + 12 * 3600000);
+  return localToUtc(p.y, p.m, p.d, min);
+}
+
 /** First moment at or after `now` that falls on weekday `wd` at `min` minutes, Kyiv time. */
 export function nextWeekday(now: number, wd: number, min: number): number {
   for (let n = 0; n < 8; n++) {
     const ds = dayStart(now, n);
-    if (parts(ds).wd === wd && ds + min * 60000 > now) return ds + min * 60000;
+    if (parts(ds).wd === wd && atDay(ds, min) > now) return atDay(ds, min);
   }
   return 0;
 }

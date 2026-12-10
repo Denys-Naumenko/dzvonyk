@@ -30,7 +30,9 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
   const t = await c.getTutor(env, uid);
 
   if (path === '/api/state') {
-    if (t) {
+    const kids = await c.studentsOfContact(env, uid);
+    // Someone who pressed Start as a tutor by mistake but is really a parent sees the student screen.
+    if (t && !(kids.length && !(await c.studentsOf(env, t.id)).length)) {
       const lessons = await c.lessonsOfTutor(env, t.id, now - t.dur * 60000, dayStart(now, 7));
       const moves = await c.pendingMoves(env, t.id);
       const free = await c.freeFor(env, t, now, 7);
@@ -48,7 +50,7 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       for (const s of await c.studentsOf(env, t.id)) students.push({ id: s.id, name: s.name, sched: await c.schedText(env, s.id), price: s.price, balance: s.balance });
       return json({ role: 'tutor', dur: t.dur, days, students });
     }
-    const mine = await c.studentsOfContact(env, uid);
+    const mine = kids;
     if (!mine.length) return json({ role: 'none' });
     const students: unknown[] = [];
     for (const s of mine) {
@@ -64,7 +66,7 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
     if (body.a === 'cancel') return json(await c.cancelLesson(env, id, uid, now));
     if (body.a === 'slots') {
       const l = await c.getLesson(env, id);
-      if (!l) return json({ slots: [] });
+      if (!l || (l.tutor_id !== uid && !(await c.isContact(env, uid, l.student_id)))) return json({ slots: [] });
       const tutor = (await c.getTutor(env, l.tutor_id))!;
       return json({ slots: (await c.freeFor(env, tutor, now, 7, l.id)).map((ts) => ({ ts, when: label(ts) })) });
     }

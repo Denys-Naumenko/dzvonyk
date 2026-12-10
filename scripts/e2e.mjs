@@ -53,7 +53,8 @@ try {
   assert.equal((await fetch(`${base}/tg`, { method: 'POST', body: '{}' })).status, 403, 'webhook rejects a wrong secret');
   assert.equal((await fetch(`${base}/api/state`)).status, 401, 'api rejects unsigned calls');
 
-  assert.match(textOf(await msg(TUTOR, '/start'), TUTOR), /Дзвоник/);
+  assert.match(textOf(await msg(TUTOR, '/start'), TUTOR), /Хто ти\?/, 'a new person is asked for their role');
+  assert.match(textOf(await tap(TUTOR, 'role:t'), TUTOR), /Почни з першого учня/);
   let out = textOf(await msg(TUTOR, `Марк, ${wd} 16:00, 450`), TUTOR);
   assert.match(out, /Додав: <b>Марк<\/b>/);
   const code = /start=(\w+)/.exec(out)[1];
@@ -75,14 +76,25 @@ try {
   assert.ok(!st.days.flatMap((d) => d.items).some((i) => i.kind === 'free' && (i.ts === mark.ts || i.ts === olya.ts)), 'busy hours are not shown as free');
 
   // Student asks to move; the offered hours never include another lesson.
+  calls = await tap(KID2, `mv:${mark.id}`);
+  assert.ok(!calls.some((c) => c.reply_markup?.inline_keyboard), 'a stranger cannot open the move menu of a foreign lesson');
+  calls = await tap(KID2, `ok:${mark.id}`);
+  assert.match(calls.find((c) => c.method === 'answerCallbackQuery').text, /вже нема/, 'a stranger cannot confirm a foreign lesson');
   calls = await tap(KID, `mv:${mark.id}`);
-  const slots = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard.flat();
+  const days = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard.flat();
+  assert.match(days[0].callback_data, /^dd:/, 'the student first picks a day');
+  calls = await tap(KID, days[0].callback_data);
+  const slots = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard.flat().filter((s) => s.callback_data.startsWith('ms:'));
   assert.ok(slots.length > 0);
   assert.ok(!slots.some((s) => s.callback_data === `ms:${mark.id}:${olya.ts / 60000}`), "Olya's hour is not offered to Mark");
 
   // A direct attempt to take Olya's hour is refused.
   calls = await tap(KID, `ms:${mark.id}:${olya.ts / 60000}`);
-  assert.match(calls.find((c) => c.method === 'editMessageText').text, /уже зайнято/);
+  assert.match(calls.find((c) => c.method === 'answerCallbackQuery').text, /уже зайнято/);
+  calls = await tap(KID, `ms:${mark.id}:${Math.floor(Date.now() / 60000) + 3 * 1440 + 7}`);
+  assert.match(calls.find((c) => c.method === 'answerCallbackQuery').text, /недоступний|зайнято/, 'a student cannot invent an hour');
+  calls = await tap(KID2, slots[0].callback_data);
+  assert.match(calls.find((c) => c.method === 'answerCallbackQuery').text, /вже нема/, 'a stranger cannot move a foreign lesson');
 
   calls = await tap(KID, slots[0].callback_data);
   const ask = calls.find((c) => c.chat_id === TUTOR);
@@ -91,7 +103,7 @@ try {
 
   // While the request is pending the hour is held: Olya cannot take it either.
   calls = await tap(KID2, `ms:${olya.id}:${slots[0].callback_data.split(':')[2]}`);
-  assert.match(calls.find((c) => c.method === 'editMessageText').text, /уже зайнято/, 'a pending hour is held');
+  assert.match(calls.find((c) => c.method === 'answerCallbackQuery').text, /уже зайнято|недоступний/, 'a pending hour is held');
 
   // The student cannot approve their own request.
   calls = await tap(KID, `ma:${moveId}`);
@@ -113,6 +125,15 @@ try {
   assert.match(textOf(calls, TUTOR), /перенесено/);
 
   assert.match(textOf(await msg(TUTOR, 'Марк заплатив 4'), TUTOR), /оплачено наперед: 4/);
+  calls = await msg(TUTOR, 'Марк заплатив 3600');
+  assert.match(textOf(calls, TUTOR), /3600 грн за ціною 450 грн це <b>8 ур/, 'money is not taken for a number of lessons');
+  assert.match(textOf(await tap(TUTOR, calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard[0][0].callback_data), TUTOR), /оплачено наперед: 12/);
+  assert.match(textOf(await msg(TUTOR, 'Марк мінус 2'), TUTOR), /оплачено наперед: 10/);
+  assert.match(textOf(await msg(TUTOR, 'Марк баланс 4'), TUTOR), /оплачено наперед: 4/);
+  assert.match(textOf(await msg(TUTOR, 'Марк ціна 500'), TUTOR), /Нова ціна уроку Марк: <b>500 грн/);
+  assert.match(textOf(await msg(TUTOR, 'Марка нема у вівторок'), TUTOR), /Не зрозумів/, 'talk about a student is not read as tutor absence');
+  calls = await msg(KID, 'я захворів, не прийду');
+  assert.match(textOf(calls, TUTOR), /Марк<\/b> пише:\nя захворів/, "a student's message is passed to the tutor");
   assert.match(textOf(await msg(TUTOR, 'Гроші'), TUTOR), /Боргів нема/);
   assert.match(textOf(await msg(TUTOR, 'Налаштування'), TUTOR), /12 год/);
   calls = await tap(TUTOR, 'set:deadline_h:24');
@@ -140,6 +161,33 @@ try {
   assert.match(textOf(await msg(TUTOR, `Лев тепер ${wd} 11:00`), TUTOR), /Новий постійний розклад Лев: <b>.*11:00/);
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 9`), TUTOR), /уже зайнято/, 'an extra lesson cannot land on a taken hour');
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 13`), TUTOR), /Додав разовий урок: Лев/);
+
+  // Tutor is away: asked first, then students are told and the lessons are not charged.
+  calls = await msg(TUTOR, `у ${wd} мене не буде`);
+  assert.match(textOf(calls, TUTOR), /Написати учням, що тебе не буде\?/);
+  assert.ok(!calls.some((c) => c.chat_id === KID), 'students hear nothing before the tutor confirms');
+  const abs = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard[0][0].callback_data;
+  calls = await tap(TUTOR, abs);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /в оплату не підуть/);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /Не підключені до бота, попередь сам: .*Іра/);
+  assert.match(textOf(await msg(TUTOR, 'Тиждень'), TUTOR), /\(тебе не буде\)/);
+
+  // Removing a student asks first.
+  calls = await msg(TUTOR, 'Учні');
+  const lev = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard.flat().find((x) => x.text.startsWith('Лев')).callback_data.split(':')[1];
+  assert.match((await tap(TUTOR, `del:${lev}`)).find((c) => c.method === 'editMessageText').text, /Прибрати учня <b>Лев<\/b>\?/);
+  assert.match(textOf(await msg(TUTOR, 'Учні'), TUTOR), /Учні/);
+  assert.match((await tap(TUTOR, `delok:${lev}`)).find((c) => c.method === 'editMessageText').text, /Прибрав учня Лев/);
+  assert.match((await tap(TUTOR, 'set:dur:0')).find((c) => c.method === 'answerCallbackQuery').text ?? '', /^$/, 'settings accept only the offered values');
+  assert.match(textOf(await msg(TUTOR, 'Не відбувся'), TUTOR), /проведених уроків нема/);
+
+  // A parent who pressed "tutor" by mistake still gets the student side.
+  const PARENT = 7;
+  await msg(PARENT, '/start');
+  await tap(PARENT, 'role:t');
+  await msg(PARENT, `/start ${code}`);
+  assert.match(textOf(await msg(PARENT, 'коли урок?'), PARENT), /найближчі уроки/);
+  assert.equal((await state(PARENT)).role, 'student');
 
   const week = textOf(await msg(TUTOR, 'Тиждень'), TUTOR);
   assert.match(week, /Тиждень: уроків \d+/);
