@@ -46,7 +46,7 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       }
       const students: unknown[] = [];
       for (const s of await c.studentsOf(env, t.id)) students.push({ id: s.id, name: s.name, sched: await c.schedText(env, s.id), price: s.price, balance: s.balance });
-      return json({ role: 'tutor', days, students });
+      return json({ role: 'tutor', dur: t.dur, days, students });
     }
     const mine = await c.studentsOfContact(env, uid);
     if (!mine.length) return json({ role: 'none' });

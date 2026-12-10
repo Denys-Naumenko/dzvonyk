@@ -5,21 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Дзвоник</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&family=Unbounded:wght@600;900&display=swap" rel="stylesheet">
 <style>
 :root{--paper:#f4f6fb;--grid:#d9e1f1;--ink:#131c45;--soft:#4d5887;--bell:#ffc400;--red:#ff4b3a;--card:#fff;--blue:#cfdcff;--hard:5px 5px 0 var(--ink)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background-color:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;
+body{margin:0;background-color:var(--paper);color:var(--ink);font:16px/1.45 "Onest",-apple-system,"Segoe UI",Roboto,sans-serif;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;min-height:100vh}
 #root{max-width:520px;margin:0 auto;padding:16px 16px 96px;display:flex;flex-direction:column;gap:16px}
-h1{font-size:30px;font-weight:900;letter-spacing:-.02em;margin:4px 0 0;text-transform:uppercase}
-h2{font-size:18px;font-weight:800;margin:0}
+h1{font-family:"Unbounded","Arial Black",sans-serif;font-size:30px;font-weight:900;letter-spacing:-.03em;margin:0;text-transform:uppercase;line-height:1}
+.hero{background:var(--bell);border:2.5px solid var(--ink);border-radius:20px;box-shadow:var(--hard);padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.hero p{margin:6px 0 0;font-weight:500;font-size:14px}
+.hero svg{width:54px;height:54px;flex:none;transform-origin:50% 6%;animation:ring 3s ease-in-out infinite}
+@keyframes ring{0%,55%,100%{transform:rotate(0)}8%{transform:rotate(16deg)}18%{transform:rotate(-14deg)}28%{transform:rotate(10deg)}38%{transform:rotate(-6deg)}46%{transform:rotate(3deg)}}
+@media (prefers-reduced-motion:reduce){.hero svg{animation:none}}
+.dcard{background:var(--card);border:2.5px solid var(--ink);border-radius:16px;box-shadow:4px 4px 0 var(--ink);overflow:hidden}
+.dcard:nth-child(odd){transform:rotate(-.5deg)}.dcard:nth-child(even){transform:rotate(.5deg)}
+.dhead{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;background:var(--ink);color:var(--paper);font-family:"Unbounded",sans-serif;font-weight:600;font-size:14px}
+.dhead .today{background:var(--bell);color:var(--ink);border-radius:99px;padding:1px 10px;font-size:11px}
+.dbody{padding:6px 14px 10px;display:flex;flex-direction:column}
+.les{display:flex;align-items:center;gap:12px;padding:9px 0;border:0;border-bottom:1.5px dashed var(--grid);background:none;width:100%;text-align:left}
+.les .tm{font-family:"Unbounded",sans-serif;font-weight:900;font-size:17px;font-variant-numeric:tabular-nums}
+.les .nm{font-weight:700;flex:1;min-width:0}
+.les.wait{background:var(--bell);margin:4px -8px;padding:9px 8px;width:auto;border:2px solid var(--ink);border-radius:10px}
+.free{padding-top:8px;font-size:13px;color:var(--soft)}
+.free b{color:var(--ink);font-weight:700}
+.sday{font-family:"Unbounded",sans-serif;font-weight:600;font-size:13px;margin:6px 0 0}
+.stack{display:flex;flex-direction:column;gap:14px}
+h2{font-family:"Unbounded",sans-serif;font-size:16px;font-weight:600;margin:0;line-height:1.25}
 button{font:inherit;color:inherit;cursor:pointer}
 .tabs{display:flex;gap:8px}
-.tab{flex:1;padding:10px;border:2.5px solid var(--ink);background:var(--card);font-weight:800;border-radius:12px}
+.tab{font-family:"Unbounded",sans-serif;font-size:13px;flex:1;padding:10px;border:2.5px solid var(--ink);background:var(--card);font-weight:800;border-radius:12px}
 .tab.on{background:var(--bell);box-shadow:3px 3px 0 var(--ink)}
 .card{background:var(--card);border:2.5px solid var(--ink);border-radius:18px;box-shadow:var(--hard);padding:14px;display:flex;flex-direction:column;gap:10px}
 .next{background:var(--bell)}
-.big{font-size:28px;font-weight:900;line-height:1.05}
+.big{font-family:"Unbounded",sans-serif;font-size:26px;font-weight:900;line-height:1.05}
 .lab{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--soft)}
 .next .lab{color:var(--ink)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1.5px dashed var(--grid);background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;font-variant-numeric:tabular-nums}
@@ -83,6 +103,25 @@ async function load() {
   try { state = await api('/api/state'); } catch (e) { state = { error: 'Нема зв\'язку. Спробуй ще раз.' }; }
   render();
 }
+const BELL = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="8" r="5" fill="#131c45"/><path d="M22 62c5-6 6-14 6-24a20 20 0 0 1 40 0c0 10 1 18 6 24z" fill="#fff" stroke="#131c45" stroke-width="5" stroke-linejoin="round"/><path d="M16 64h64" stroke="#131c45" stroke-width="6" stroke-linecap="round"/><circle cx="48" cy="77" r="7" fill="#ff4b3a" stroke="#131c45" stroke-width="4"/></svg>';
+function hero(title, sub) {
+  const h = el('div', 'hero', null, [el('div', '', null, [el('h1', '', title), el('p', '', sub)])]);
+  h.insertAdjacentHTML('beforeend', BELL);
+  return h;
+}
+const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
+const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+function freeRanges(items, dur) {
+  const step = dur >= 60 ? 60 : 30, out = [];
+  let s = null, p = null;
+  items.filter((i) => i.kind === 'free').forEach((i) => {
+    const m = toMin(i.t);
+    if (s === null) s = m; else if (m - p !== step) { out.push(hm(s) + '–' + hm(p + dur)); s = m; }
+    p = m;
+  });
+  if (s !== null) out.push(hm(s) + '–' + hm(p + dur));
+  return out;
+}
 function balanceText(s) { return s.balance > 0 ? 'наперед ' + s.balance : s.balance < 0 ? 'борг ' + -s.balance : '0'; }
 
 function lessonSheet(id, title) {
@@ -98,12 +137,19 @@ function lessonSheet(id, title) {
 async function moveSheet(id, title) {
   openSheet([el('p', 'soft', 'Шукаю вільні години…')]);
   const r = await api('/api/act', { a: 'slots', id });
-  const list = (r.slots || []).map((s) => btn(s.when, '', () => act({ a: 'move', id, ts: s.ts })));
-  openSheet([el('h2', '', 'Куди перенести ' + title + '?'), list.length ? el('div', 'btns', null, list) : el('p', 'soft', 'Вільних годин на найближчий тиждень нема.')]);
+  const groups = {};
+  (r.slots || []).forEach((s) => { const k = s.when.slice(0, s.when.lastIndexOf(' ')); (groups[k] = groups[k] || []).push(s); });
+  const kids = [el('h2', '', 'Куди перенести ' + title + '?')];
+  Object.keys(groups).forEach((k) => {
+    kids.push(el('p', 'sday', k));
+    kids.push(el('div', 'btns', null, groups[k].map((s) => btn(s.when.slice(s.when.lastIndexOf(' ') + 1), '', () => act({ a: 'move', id, ts: s.ts })))));
+  });
+  if (kids.length === 1) kids.push(el('p', 'soft', 'Вільних годин на найближчий тиждень нема.'));
+  openSheet(kids);
 }
 
 function renderStudent() {
-  const out = [el('h1', '', 'Мої уроки')];
+  const out = [hero('Мої уроки', 'Перенести чи скасувати урок можна тут.')];
   state.students.forEach((s) => {
     if (state.students.length > 1) out.push(el('h2', '', s.name));
     const first = s.lessons[0];
@@ -131,15 +177,22 @@ function renderTutor() {
     return b;
   }));
   if (tab === 'week') {
-    const days = state.days.map((d) => el('div', 'day', null, [
-      el('span', 'dn', d.d, [el('small', '', d.date)]),
-      el('div', 'chips', null, d.items.length ? d.items.map((i) => {
-        const c = el(i.kind === 'free' ? 'span' : 'button', 'chip ' + (i.kind === 'lesson' ? '' : i.kind), i.t + ' ' + i.name);
-        if (i.kind !== 'free') c.onclick = () => lessonSheet(i.id, i.name + ', ' + d.d + ' ' + i.t);
-        return c;
-      }) : [el('span', 'soft', 'вихідний')]),
-    ]));
-    return [el('h1', '', 'Тиждень'), tabs, el('div', 'card', null, days), el('p', 'soft', 'Тисни на урок, щоб перенести або скасувати. Пунктиром позначено вільні години.')];
+    const days = state.days.map((d, n) => {
+      const busy = d.items.filter((i) => i.kind !== 'free'), fr = freeRanges(d.items, state.dur);
+      const body = busy.map((i) => {
+        const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', i.name)]);
+        r.onclick = () => lessonSheet(i.id, i.name.split(',')[0] + ', ' + d.d + ' ' + i.t);
+        return r;
+      });
+      if (!busy.length) body.push(el('span', 'soft', 'Уроків нема'));
+      if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
+      return el('div', 'dcard', null, [
+        el('div', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', busy.filter((i) => i.kind === 'lesson').length ? busy.filter((i) => i.kind === 'lesson').length + ' ур.' : '')]),
+        el('div', 'dbody', null, body),
+      ]);
+    });
+    const total = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
+    return [hero('Тиждень', 'Уроків на 7 днів: ' + total + '. Тисни на урок, щоб перенести чи скасувати.'), tabs, el('div', 'stack', null, days)];
   }
   const rows = state.students.map((s) => {
     const r = el('button', 'row', null, [
@@ -150,7 +203,7 @@ function renderTutor() {
       el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))]))]);
     return r;
   });
-  return [el('h1', '', 'Учні'), tabs, rows.length ? el('div', 'card', null, rows) : el('div', 'card', null, [el('span', 'soft', 'Учнів ще нема. Напиши боту: Марк, вт чт 16:00, 450')])];
+  return [hero('Учні', 'Тисни на учня, щоб записати оплату.'), tabs, rows.length ? el('div', 'card', null, rows) : el('div', 'card', null, [el('span', 'soft', 'Учнів ще нема. Напиши боту: Марк, вт чт 16:00, 450')])];
 }
 
 function render() {
