@@ -16,7 +16,7 @@ export const kb = (rows: Btn[][]) => ({ inline_keyboard: rows });
 export const b = (text: string, callback_data: string): Btn => ({ text, callback_data });
 
 export function send(env: Env, chat: number, text: string, reply_markup?: unknown) {
-  return tg(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_markup });
+  return tg(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
 }
 
 let botName = '';
