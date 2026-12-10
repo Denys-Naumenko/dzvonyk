@@ -1,0 +1,15 @@
+name = "dzvonyk"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dzvonyk"
+database_id = "REPLACE_AFTER_D1_CREATE"
+
+[triggers]
+crons = ["*/10 * * * *"]

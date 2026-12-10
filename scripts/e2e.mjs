@@ -1,0 +1,137 @@
+// End-to-end check on a local worker with a fake Telegram: `node scripts/e2e.mjs`.
+import { spawn, execSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { writeFileSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const TOKEN = 'test-token', SECRET = 'test-secret', STUB = 8799, PORT = 8798;
+const sent = [];
+createServer((req, res) => {
+  let body = '';
+  req.on('data', (d) => (body += d));
+  req.on('end', () => {
+    const method = req.url.split('/').pop();
+    if (method !== 'getMe') sent.push({ method, ...JSON.parse(body || '{}') });
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: true, result: method === 'getMe' ? { username: 'dzv_test_bot' } : { message_id: 1 } }));
+  });
+}).listen(STUB);
+
+writeFileSync('.dev.vars', `BOT_TOKEN=${TOKEN}\nWEBHOOK_SECRET=${SECRET}\nTG_API=http://127.0.0.1:${STUB}\n`);
+rmSync('.wrangler/state', { recursive: true, force: true });
+execSync('npx wrangler d1 execute dzvonyk --local --file=schema.sql', { stdio: 'ignore' });
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--test-scheduled'], { stdio: 'ignore' });
+const base = `http://127.0.0.1:${PORT}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let uid = 100;
+async function post(update) {
+  const before = sent.length;
+  const r = await fetch(`${base}/tg`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': SECRET }, body: JSON.stringify({ update_id: uid++, ...update }) });
+  assert.equal(r.status, 200);
+  for (let i = 0; i < 40 && sent.length === before; i++) await sleep(100);
+  await sleep(250);
+  return sent.slice(before);
+}
+const msg = (from, text) => post({ message: { text, from: { id: from, first_name: 'T' }, chat: { id: from, type: 'private' } } });
+const tap = (from, data) => post({ callback_query: { id: 'q', data, from: { id: from }, message: { message_id: 5, chat: { id: from } } } });
+const textOf = (calls, chat) => calls.filter((c) => c.chat_id === chat && c.text).map((c) => c.text).join('\n');
+function initData(id) {
+  const p = new URLSearchParams({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id }) });
+  const str = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  const key = createHmac('sha256', 'WebAppData').update(TOKEN).digest();
+  p.set('hash', createHmac('sha256', key).update(str).digest('hex'));
+  return p.toString();
+}
+const state = async (id) => (await fetch(`${base}/api/state`, { headers: { 'x-init-data': initData(id) } })).json();
+
+try {
+  for (let i = 0; i < 60; i++) { try { await fetch(base); break; } catch { await sleep(500); } }
+  const TUTOR = 1, KID = 2, KID2 = 3;
+  const wd = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(Date.now() + 3 * 86400000).getDay()];
+
+  assert.equal((await fetch(`${base}/tg`, { method: 'POST', body: '{}' })).status, 403, 'webhook rejects a wrong secret');
+  assert.equal((await fetch(`${base}/api/state`)).status, 401, 'api rejects unsigned calls');
+
+  assert.match(textOf(await msg(TUTOR, '/start'), TUTOR), /Дзвоник/);
+  let out = textOf(await msg(TUTOR, `Марк, ${wd} 16:00, 450`), TUTOR);
+  assert.match(out, /Додав: <b>Марк<\/b>/);
+  const code = /start=(\w+)/.exec(out)[1];
+
+  assert.match(textOf(await msg(TUTOR, `Оля, ${wd} 16:30, 500`), TUTOR), /уже стоїть Марк/, 'two students cannot share an hour');
+  out = textOf(await msg(TUTOR, `Оля, ${wd} 17:00, 500`), TUTOR);
+  const code2 = /start=(\w+)/.exec(out)[1];
+
+  let calls = await msg(KID, `/start ${code}`);
+  assert.match(textOf(calls, TUTOR), /Марк<\/b> підключився/);
+  assert.match(textOf(calls, KID), /16:00/);
+  await msg(KID2, `/start ${code2}`);
+
+  let st = await state(TUTOR);
+  assert.equal(st.role, 'tutor');
+  const lessons = st.days.flatMap((d) => d.items).filter((i) => i.kind === 'lesson');
+  assert.ok(lessons.length >= 2, 'lessons were created from the weekly schedule');
+  const mark = lessons.find((l) => l.name === 'Марк'), olya = lessons.find((l) => l.name === 'Оля');
+  assert.ok(!st.days.flatMap((d) => d.items).some((i) => i.kind === 'free' && (i.ts === mark.ts || i.ts === olya.ts)), 'busy hours are not shown as free');
+
+  // Student asks to move; the offered hours never include another lesson.
+  calls = await tap(KID, `mv:${mark.id}`);
+  const slots = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard.flat();
+  assert.ok(slots.length > 0);
+  assert.ok(!slots.some((s) => s.callback_data === `ms:${mark.id}:${olya.ts / 60000}`), "Olya's hour is not offered to Mark");
+
+  // A direct attempt to take Olya's hour is refused.
+  calls = await tap(KID, `ms:${mark.id}:${olya.ts / 60000}`);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /уже зайнято/);
+
+  calls = await tap(KID, slots[0].callback_data);
+  const ask = calls.find((c) => c.chat_id === TUTOR);
+  assert.match(ask.text, /Марк<\/b> хоче перенести/);
+  const moveId = ask.reply_markup.inline_keyboard[0][0].callback_data.split(':')[1];
+
+  // While the request is pending the hour is held: Olya cannot take it either.
+  calls = await tap(KID2, `ms:${olya.id}:${slots[0].callback_data.split(':')[2]}`);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /уже зайнято/, 'a pending hour is held');
+
+  // The student cannot approve their own request.
+  calls = await tap(KID, `ma:${moveId}`);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /інша сторона/);
+  st = await state(TUTOR);
+  assert.ok(st.days.flatMap((d) => d.items).some((i) => i.kind === 'lesson' && i.id === mark.id && i.ts === mark.ts), 'old time stays until approval');
+
+  calls = await tap(TUTOR, `ma:${moveId}`);
+  assert.match(textOf(calls, KID), /перенесено/);
+  st = await state(KID);
+  assert.equal(st.role, 'student');
+  assert.equal(st.students[0].lessons[0].moved, true);
+
+  // Tutor moves by plain text; student says yes.
+  calls = await msg(TUTOR, `перенеси Олю на ${wd} о 19`);
+  const offer = calls.find((c) => c.chat_id === KID2);
+  assert.match(offer.text, /пропонує перенести/);
+  calls = await tap(KID2, offer.reply_markup.inline_keyboard[0][0].callback_data);
+  assert.match(textOf(calls, TUTOR), /перенесено/);
+
+  assert.match(textOf(await msg(TUTOR, 'Марк заплатив 4'), TUTOR), /оплачено наперед: 4/);
+  assert.match(textOf(await msg(TUTOR, 'Гроші'), TUTOR), /Боргів нема/);
+  assert.match(textOf(await msg(TUTOR, 'Налаштування'), TUTOR), /12 год/);
+  calls = await tap(TUTOR, 'set:deadline_h:24');
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /24 год/);
+
+  // Student cancels in the Mini App.
+  const r = await (await fetch(`${base}/api/act`, { method: 'POST', headers: { 'x-init-data': initData(KID2), 'content-type': 'application/json' }, body: JSON.stringify({ a: 'cancel', id: olya.id }) })).json();
+  assert.equal(r.ok, true);
+  const foreign = await (await fetch(`${base}/api/act`, { method: 'POST', headers: { 'x-init-data': initData(KID2), 'content-type': 'application/json' }, body: JSON.stringify({ a: 'cancel', id: mark.id }) })).json();
+  assert.equal(foreign.ok, false, "a student cannot cancel someone else's lesson");
+
+  assert.equal((await fetch(`${base}/__scheduled?cron=*`)).status, 200, 'cron runs');
+  assert.equal((await fetch(`${base}/app/`)).status, 200, 'mini app is served');
+  console.log('E2E OK');
+} catch (e) {
+  console.error('E2E FAILED\n', e);
+  process.exitCode = 1;
+} finally {
+  dev.kill();
+  rmSync('.dev.vars', { force: true });
+  setTimeout(() => process.exit(), 500);
+}
