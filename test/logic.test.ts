@@ -18,6 +18,7 @@ describe('parsing', () => {
     expect(parseStudent('Марк, вт чт 16:00, 450')).toEqual({ name: 'Марк', days: [2, 4], time: 960, price: 450 });
     expect(parseStudent('Оля, вівторок 17, 500 грн')).toEqual({ name: 'Оля', days: [2], time: 1020, price: 500 });
     expect(parseStudent('привіт')).toBeNull();
+    expect(parseStudent('Марк, пт Скоро буду! 16:00, 450')?.days).toEqual([5, 6]);
   });
   it('move', () => {
     expect(parseMove('Перенеси Марка з вівторка на четвер о 17')).toEqual({ name: 'марка', fromDay: 2, toDay: 4, time: 1020 });

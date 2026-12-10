@@ -1,5 +1,6 @@
 // Pure rules: parsing what a tutor types and finding free hours. No I/O here, so it is unit tested.
-const norm = (s: string) => s.toLowerCase().replace(/[’`ʼ‘]/g, "'").trim();
+// Apple keyboards expand the typed shortcut "сб" into "Скоро буду!"; undo that before parsing.
+const norm = (s: string) => s.toLowerCase().replace(/[’`ʼ‘]/g, "'").replace(/скоро буду!?/g, 'сб').trim();
 
 const DAY_STEMS: [string, number][] = [
   ['понеділ', 1], ['вівтор', 2], ['серед', 3], ['четвер', 4], ["п'ятниц", 5], ['пятниц', 5], ['субот', 6], ['неділ', 7],
@@ -22,7 +23,7 @@ export function parseTime(word: string): number | null {
 
 /** "Марк, вт чт 16:00, 450" */
 export function parseStudent(text: string) {
-  const p = text.split(',').map((s) => s.trim());
+  const p = text.replace(/скоро буду!?/gi, 'сб').split(',').map((s) => s.trim());
   if (p.length !== 3 || !p[0] || p[0].length > 40) return null;
   const days: number[] = [];
   let time: number | null = null;
