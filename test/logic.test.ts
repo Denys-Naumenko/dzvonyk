@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSlots, matchName, parseAbsent, parseDay, parseMove, parsePaid, parseStudent, parseTime } from '../src/logic';
+import { freeSlots, matchName, parseAbsent, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -15,10 +15,24 @@ describe('parsing', () => {
     expect(parseTime('25')).toBeNull();
   });
   it('student', () => {
-    expect(parseStudent('Марк, вт чт 16:00, 450')).toEqual({ name: 'Марк', days: [2, 4], time: 960, price: 450 });
-    expect(parseStudent('Оля, вівторок 17, 500 грн')).toEqual({ name: 'Оля', days: [2], time: 1020, price: 500 });
+    expect(parseStudent('Марк, вт чт 16:00, 450')).toEqual({ name: 'Марк', slots: [{ day: 2, time: 960 }, { day: 4, time: 960 }], price: 450 });
+    expect(parseStudent('Оля, вівторок 17, 500 грн')).toEqual({ name: 'Оля', slots: [{ day: 2, time: 1020 }], price: 500 });
     expect(parseStudent('привіт')).toBeNull();
-    expect(parseStudent('Марк, пт Скоро буду! 16:00, 450')?.days).toEqual([5, 6]);
+    expect(parseStudent('Марк, пт Скоро буду! 16:00, 450')?.slots.map((x) => x.day)).toEqual([5, 6]);
+  });
+  it('different hours on different days', () => {
+    const two = [{ day: 2, time: 960 }, { day: 4, time: 1050 }];
+    expect(parseStudent('Оля, вт 16:00 чт 17:30, 500')?.slots).toEqual(two);
+    expect(parseStudent('Оля, вт 16:00, чт 17:30, 500')?.slots).toEqual(two);
+    expect(parseStudent('Оля, пн ср 15 пт 18:30, 500')?.slots).toEqual([{ day: 1, time: 900 }, { day: 3, time: 900 }, { day: 5, time: 1110 }]);
+    expect(parseStudent('Оля, вт чт, 500')).toBeNull();
+    expect(parseStudent('Оля, вт 16:00, привіт')).toBeNull();
+  });
+  it('new schedule and extra lesson', () => {
+    expect(parseReschedule('Марк тепер вт 17:00 чт 18:00')).toEqual({ name: 'марк', slots: [{ day: 2, time: 1020 }, { day: 4, time: 1080 }] });
+    expect(parseReschedule('Марк тепер молодець')).toBeNull();
+    expect(parseExtra('додай Марку урок у суботу о 12')).toEqual({ name: 'марку', day: 6, time: 720 });
+    expect(parseExtra('додай Олі урок пт 15:30')).toEqual({ name: 'олі', day: 5, time: 930 });
   });
   it('move', () => {
     expect(parseMove('Перенеси Марка з вівторка на четвер о 17')).toEqual({ name: 'марка', fromDay: 2, toDay: 4, time: 1020 });

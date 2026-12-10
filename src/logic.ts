@@ -21,21 +21,57 @@ export function parseTime(word: string): number | null {
   return h > 23 || mi > 59 ? null : h * 60 + mi;
 }
 
-/** "Марк, вт чт 16:00, 450" */
-export function parseStudent(text: string) {
-  const p = text.replace(/скоро буду!?/gi, 'сб').split(',').map((s) => s.trim());
-  if (p.length !== 3 || !p[0] || p[0].length > 40) return null;
-  const days: number[] = [];
-  let time: number | null = null;
-  for (const tok of p[1].split(/\s+/)) {
+export type Slot = { day: number; time: number };
+
+/** "вт чт 16:00" or "вт 16:00 чт 17:30": each time applies to the days written before it. */
+export function parseSlots(text: string): Slot[] | null {
+  const out: Slot[] = [];
+  let days: number[] = [];
+  let last: number | null = null;
+  for (const tok of norm(text).split(/[\s,;]+/).filter(Boolean)) {
+    if (['о', 'об', 'і', 'та', 'й'].includes(tok)) continue;
     const d = parseDay(tok);
-    if (d) { if (!days.includes(d)) days.push(d); continue; }
+    if (d) { days.push(d); continue; }
     const t = parseTime(tok);
-    if (t !== null) time = t;
+    if (t === null || !days.length) return null;
+    for (const x of days) out.push({ day: x, time: t });
+    days = [];
+    last = t;
   }
-  const price = parseInt(p[2].replace(/\D/g, ''), 10);
-  if (!days.length || time === null || !Number.isFinite(price)) return null;
-  return { name: p[0], days, time, price };
+  if (days.length) {
+    if (last === null) return null;
+    for (const x of days) out.push({ day: x, time: last });
+  }
+  const seen = new Set<string>();
+  const uniq = out.filter((x) => !seen.has(`${x.day}:${x.time}`) && !!seen.add(`${x.day}:${x.time}`));
+  return uniq.length ? uniq.sort((a, b) => a.day - b.day || a.time - b.time) : null;
+}
+
+/** "Марк, вт чт 16:00, 450" or "Оля, вт 16:00 чт 17:30, 500" */
+export function parseStudent(text: string) {
+  const p = text.split(',').map((x) => x.trim()).filter(Boolean);
+  if (p.length < 3 || p[0].length > 40) return null;
+  const last = p[p.length - 1];
+  if (!/^\d[\d\s]*(грн|₴)?\.?$/i.test(last)) return null;
+  const slots = parseSlots(p.slice(1, -1).join(' '));
+  if (!slots) return null;
+  return { name: p[0], slots, price: parseInt(last.replace(/\D/g, ''), 10) };
+}
+
+/** "Марк тепер вт 17:00 чт 18:00": a new permanent schedule */
+export function parseReschedule(text: string) {
+  const m = /^(\S+)\s+тепер\s+(.+)$/i.exec(norm(text));
+  if (!m) return null;
+  const slots = parseSlots(m[2]);
+  return slots ? { name: m[1], slots } : null;
+}
+
+/** "додай Марку урок у суботу о 12": one extra lesson */
+export function parseExtra(text: string) {
+  const m = /^дода\S*\s+(\S+)\s+урок\S*\s+(?:в\s+|у\s+|на\s+)?(\S+)\s+(?:о\s+|об\s+)?(\d{1,2}(?:[:.]\d{2})?)/i.exec(norm(text));
+  if (!m) return null;
+  const day = parseDay(m[2]), time = parseTime(m[3]);
+  return day && time !== null ? { name: m[1], day, time } : null;
 }
 
 /** "перенеси Марка з вівторка на четвер о 17" */

@@ -1,7 +1,7 @@
 // The chat side: what the tutor and the students type and tap.
 import * as c from './core';
-import { matchName, parseAbsent, parseMove, parsePaid, parseStudent } from './logic';
-import { dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
+import { matchName, overlaps, parseAbsent, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, Slot } from './logic';
+import { DAY_SHORT, dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Cat, Env, esc, kb, send, sendCat, tg } from './tg';
 
 const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Котики' }, { text: 'Допомога' }]], resize_keyboard: true };
@@ -18,6 +18,9 @@ const HELP = `<b>Як працює Дзвоник</b>
 <b>1. Додай учнів</b>
 Напиши ім'я, дні, час і ціну уроку:
 <code>Марк, вт чт 16:00, 450</code>
+Різний час у різні дні:
+<code>Оля, вт 16:00 чт 17:30, 500</code>
+Кількох одразу: кожен учень з нового рядка в одному повідомленні.
 Я дам посилання. Перешли його учневі або комусь із батьків. Хто відкрив посилання, той отримує нагадування.
 
 <b>2. Далі я працюю сам</b>
@@ -28,6 +31,10 @@ const HELP = `<b>Як працює Дзвоник</b>
 Можна й написати мені:
 <code>перенеси Марка з вівторка на четвер о 17</code>
 <code>у п'ятницю мене не буде</code>
+Змінити постійний розклад:
+<code>Марк тепер вт 17:00 чт 18:00</code>
+Разовий додатковий урок:
+<code>додай Марку урок у суботу о 12</code>
 
 <b>4. Оплата</b>
 Рахунок ведеться в уроках. Заплатили за 8 уроків:
@@ -79,7 +86,49 @@ export async function handleUpdate(env: Env, u: any) {
   if (text === 'Налаштування') return settings(env, t);
   if (text === '/help' || text === 'Допомога') return send(env, uid, HELP, MENU);
 
+  const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (lines.length > 1 && lines.some((l) => parseStudent(l))) {
+    const out: string[] = [];
+    for (const l of lines) {
+      const one = parseStudent(l);
+      out.push(one ? await addStudentCore(env, t, one, now) : `Не зрозумів рядок: «${esc(l)}»`);
+    }
+    for (let i = 0; i < out.length; i += 8) await send(env, uid, out.slice(i, i + 8).join('\n\n'));
+    return send(env, uid, 'Готово. Перешли кожному учневі його посилання.');
+  }
+
   const students = await c.studentsOf(env, t.id);
+
+  const rs = parseReschedule(text);
+  if (rs) {
+    const s = matchName(students, rs.name);
+    if (!s) return send(env, uid, `Не знайшов учня «${esc(rs.name)}». Список є в «Учні».`);
+    const busy = await clash(env, t, rs.slots, s.id);
+    if (busy) return send(env, uid, busy);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM regular WHERE student_id = ?').bind(s.id),
+      ...rs.slots.map((x) => env.DB.prepare('INSERT INTO regular(student_id, weekday, time_min) VALUES(?,?,?)').bind(s.id, x.day, x.time)),
+      env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND start_ts > ?)").bind(s.id, now),
+      env.DB.prepare("DELETE FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts = origin_ts AND start_ts > ?").bind(s.id, now),
+    ]);
+    await c.materialize(env, now, t.id);
+    const sched = await c.schedText(env, s.id);
+    await c.notifyStudent(env, s.id, `Новий постійний розклад: <b>${sched}</b>.`);
+    return send(env, uid, `Новий постійний розклад ${esc(s.name)}: <b>${sched}</b>. Уроки, які ви вже перенесли окремо, лишились на своїх місцях.`);
+  }
+
+  const ex = parseExtra(text);
+  if (ex) {
+    const s = matchName(students, ex.name);
+    if (!s) return send(env, uid, `Не знайшов учня «${esc(ex.name)}». Список є в «Учні».`);
+    const ts = nextWeekday(now, ex.day, ex.time);
+    const busy = await c.busyOf(env, t.id, ts - 4 * 3600000, ts + 4 * 3600000);
+    if (busy.some((x) => overlaps(x, ts, t.dur))) return send(env, uid, `На ${label(ts)} уже зайнято. Обери інший час.`);
+    await env.DB.prepare('INSERT OR IGNORE INTO lessons(tutor_id, student_id, origin_ts, start_ts) VALUES(?,?,?,?)').bind(t.id, s.id, ts, ts).run();
+    await c.notifyStudent(env, s.id, `Додатковий урок: <b>${label(ts)}</b>.`);
+    return send(env, uid, `Додав разовий урок: ${esc(s.name)}, <b>${label(ts)}</b>. Постійний розклад не змінився.`);
+  }
+
   const mv = parseMove(text);
   if (mv) {
     const s = matchName(students, mv.name);
@@ -116,18 +165,31 @@ export async function handleUpdate(env: Env, u: any) {
   return send(env, uid, 'Не зрозумів. Ось приклади:\n<code>Марк, вт чт 16:00, 450</code>\n<code>перенеси Марка на четвер о 17</code>\n<code>Марк заплатив 8</code>\nПовна інструкція: кнопка «Допомога».', MENU);
 }
 
-async function addStudent(env: Env, t: c.Tutor, st: { name: string; days: number[]; time: number; price: number }, now: number) {
-  const clash = await env.DB.prepare(
-    `SELECT s.name FROM regular r JOIN students s ON s.id = r.student_id
-     WHERE s.tutor_id = ? AND s.active = 1 AND r.weekday IN (${st.days.join(',')}) AND ABS(r.time_min - ?) < ?`).bind(t.id, st.time, t.dur).first<{ name: string }>();
-  if (clash) return send(env, t.id, `На цей час уже стоїть ${esc(clash.name)}. Обери інший час або день.`);
+/** Says who already has one of these weekly hours, or returns nothing when all are free. */
+async function clash(env: Env, t: c.Tutor, slots: Slot[], exceptStudent = 0): Promise<string | null> {
+  for (const x of slots) {
+    const hit = await env.DB.prepare(
+      `SELECT s.name FROM regular r JOIN students s ON s.id = r.student_id
+       WHERE s.tutor_id = ? AND s.active = 1 AND s.id != ? AND r.weekday = ? AND ABS(r.time_min - ?) < ?`).bind(t.id, exceptStudent, x.day, x.time, t.dur).first<{ name: string }>();
+    if (hit) return `На ${DAY_SHORT[x.day]} ${hm(x.time)} уже стоїть ${esc(hit.name)}. Обери інший час або день.`;
+  }
+  return null;
+}
+
+async function addStudentCore(env: Env, t: c.Tutor, st: { name: string; slots: Slot[]; price: number }, now: number): Promise<string> {
+  const busy = await clash(env, t, st.slots);
+  if (busy) return `<b>${esc(st.name)}</b> не додав. ${busy}`;
   const code = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   const r = await env.DB.prepare('INSERT INTO students(tutor_id, name, price, code) VALUES(?,?,?,?)').bind(t.id, st.name, st.price, code).run();
   const id = r.meta.last_row_id;
-  await env.DB.batch(st.days.map((d) => env.DB.prepare('INSERT INTO regular(student_id, weekday, time_min) VALUES(?,?,?)').bind(id, d, st.time)));
+  await env.DB.batch(st.slots.map((x) => env.DB.prepare('INSERT INTO regular(student_id, weekday, time_min) VALUES(?,?,?)').bind(id, x.day, x.time)));
   await c.materialize(env, now, t.id);
-  const link = `https://t.me/${await botUsername(env)}?start=${code}`;
-  return send(env, t.id, `Додав: <b>${esc(st.name)}</b>, ${await c.schedText(env, id)}, ${st.price} грн за урок.\n\nПерешли учневі або комусь із батьків це посилання, і я почну нагадувати:\n${link}`);
+  return `Додав: <b>${esc(st.name)}</b>, ${await c.schedText(env, id)}, ${st.price} грн за урок.\nПосилання для учня: https://t.me/${await botUsername(env)}?start=${code}`;
+}
+
+async function addStudent(env: Env, t: c.Tutor, st: { name: string; slots: Slot[]; price: number }, now: number) {
+  const msg = await addStudentCore(env, t, st, now);
+  return send(env, t.id, msg.startsWith('Додав') ? `${msg}\n\nПерешли його учневі або комусь із батьків, і я почну нагадувати.` : msg);
 }
 
 async function joinStudent(env: Env, uid: number, code: string, now: number) {

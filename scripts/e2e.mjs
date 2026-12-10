@@ -129,6 +129,18 @@ try {
   assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kadet/.test(c.photo)), 'greeting comes with Kadet');
   assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kytsia/.test(c.photo)), 'move request comes with Kytsia');
   assert.equal((await fetch(`${base}/cats/kadet.png`)).status, 200, 'cat pictures are served');
+  // Several students in one message, different hours on different days.
+  let bulk = textOf(await msg(TUTOR, `Іра, ${wd} 09:00 нд 10:30, 400\nЛев, ${wd} 10:00, 300\nабракадабра`), TUTOR);
+  await sleep(1200);
+  bulk = sent.filter((c) => c.chat_id === TUTOR && c.text).slice(-3).map((c) => c.text).join('\n');
+  assert.match(bulk, /Додав: <b>Іра<\/b>, .*09:00, нд 10:30/, 'different hours per day are kept');
+  assert.match(bulk, /Додав: <b>Лев<\/b>/);
+  assert.match(bulk, /Не зрозумів рядок: «абракадабра»/);
+  assert.match(textOf(await msg(TUTOR, `Лев тепер ${wd} 09:00`), TUTOR), /уже стоїть Іра/, 'a new schedule cannot land on a taken hour');
+  assert.match(textOf(await msg(TUTOR, `Лев тепер ${wd} 11:00`), TUTOR), /Новий постійний розклад Лев: <b>.*11:00/);
+  assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 9`), TUTOR), /уже зайнято/, 'an extra lesson cannot land on a taken hour');
+  assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 13`), TUTOR), /Додав разовий урок: Лев/);
+
   const from = sent.length;
   await msg(TUTOR, 'Котики');
   await sleep(1500);
