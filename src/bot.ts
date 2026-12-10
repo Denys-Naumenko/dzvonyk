@@ -4,7 +4,7 @@ import { matchName, overlaps, parseAbsent, parseExtra, parseMove, parsePaid, par
 import { DAY_SHORT, dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Cat, Env, esc, kb, send, sendCat, tg } from './tg';
 
-const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Котики' }, { text: 'Допомога' }]], resize_keyboard: true };
+const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Тиждень' }], [{ text: 'Учні' }, { text: 'Гроші' }], [{ text: 'Налаштування' }, { text: 'Допомога' }], [{ text: 'Котики' }]], resize_keyboard: true };
 const CATS: [Cat, string][] = [
   ['kytsia', '<b>Киця.</b> Старша з переносів. Чекає на твоє «так» з обличчям «я все бачу». Хабарі бере лише тунцем.'],
   ['bilyi', '<b>Білий.</b> Відділ нагадувань. Підходить впритул і дихає в камеру, поки учень не згадає про урок.'],
@@ -43,6 +43,7 @@ const HELP = `<b>Як працює Дзвоник</b>
 
 <b>5. Кнопки</b>
 «Сьогодні»: уроки на сьогодні.
+«Тиждень»: графік на сім днів уперед.
 «Учні»: список, оплата, посилання, прибрати учня.
 «Налаштування»: крайній термін переносу, тривалість уроку, робочі години.
 «Котики»: уся команда, яка тут працює.
@@ -81,6 +82,7 @@ export async function handleUpdate(env: Env, u: any) {
   }
 
   if (text === 'Сьогодні') return send(env, uid, await c.todayText(env, t, now), MENU);
+  if (text === 'Тиждень' || text === '/week') return send(env, uid, await c.weekText(env, t, now), env.PUBLIC_URL ? { inline_keyboard: [[{ text: 'Відкрити тиждень на весь екран', web_app: { url: `${env.PUBLIC_URL}/app/` } }]] } : MENU);
   if (text === 'Учні') return studentsList(env, t);
   if (text === 'Гроші') return money(env, t, now);
   if (text === 'Налаштування') return settings(env, t);

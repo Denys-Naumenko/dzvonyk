@@ -141,6 +141,11 @@ try {
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 9`), TUTOR), /уже зайнято/, 'an extra lesson cannot land on a taken hour');
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 13`), TUTOR), /Додав разовий урок: Лев/);
 
+  const week = textOf(await msg(TUTOR, 'Тиждень'), TUTOR);
+  assert.match(week, /Тиждень: уроків \d+/);
+  assert.match(week, /\(сьогодні\)/);
+  assert.match(week, /\d\d:\d\d Іра/, 'the week lists lessons by name');
+
   const from = sent.length;
   await msg(TUTOR, 'Котики');
   await sleep(1500);

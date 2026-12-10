@@ -1,6 +1,6 @@
 // Everything that reads or changes the schedule. The chat and the Mini App both call these.
 import { freeSlots, overlaps } from './logic';
-import { dateKey, dayStart, hm, label, parts } from './time';
+import { dateKey, dayStart, hm, label, minutesOf, parts } from './time';
 import { b, Cat, Env, esc, kb, send, sendCat } from './tg';
 
 export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null };
@@ -178,6 +178,21 @@ export async function todayText(env: Env, t: Tutor, now: number) {
   const mv = await pendingMoves(env, t.id);
   return `<b>Сьогодні уроків: ${ls.length}</b>\n` + ls.map((l) =>
     `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ', просить перенести' : ''}`).join('\n');
+}
+
+export async function weekText(env: Env, t: Tutor, now: number) {
+  const ls = await lessonsOfTutor(env, t.id, now - t.dur * 60000, dayStart(now, 7));
+  const mv = await pendingMoves(env, t.id);
+  const out = [`<b>Тиждень: уроків ${ls.length}</b>`];
+  for (let n = 0; n < 7; n++) {
+    const ds = dayStart(now, n), de = dayStart(now, n + 1), p = parts(ds);
+    const day = ls.filter((l) => l.start_ts >= ds && l.start_ts < de);
+    const head = `<b>${['', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'НД'][p.wd]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}</b>${n === 0 ? ' (сьогодні)' : ''}`;
+    out.push(`\n${head}\n` + (day.length
+      ? day.map((l) => `${hm(minutesOf(l.start_ts))} ${esc(l.sname)}${mv.some((m) => m.lesson_id === l.id) ? ' (просить перенести)' : ''}${l.start_ts !== l.origin_ts ? ' (перенесено)' : ''}`).join('\n')
+      : 'уроків нема'));
+  }
+  return out.join('\n');
 }
 
 /** Runs every 10 minutes: new lessons, finished lessons, reminders, morning digest. */
