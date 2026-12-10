@@ -4,22 +4,39 @@ import { matchName, parseAbsent, parseMove, parsePaid, parseStudent } from './lo
 import { dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Env, esc, kb, send, tg } from './tg';
 
-const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }]], resize_keyboard: true };
-const HELP = `Пиши мені звичайними словами:
+const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Допомога' }]], resize_keyboard: true };
+const HELP = `<b>Як працює Дзвоник</b>
 
-<b>Додати учня</b>
+<b>1. Додай учнів</b>
+Напиши ім'я, дні, час і ціну уроку:
 <code>Марк, вт чт 16:00, 450</code>
+Я дам посилання. Перешли його учневі або комусь із батьків. Хто відкрив посилання, той отримує нагадування.
 
-<b>Перенести урок</b>
+<b>2. Далі я працюю сам</b>
+Щоранку пишу тобі уроки на день. Учням нагадую за день і за годину. Після уроку сам знімаю один урок з рахунку учня.
+
+<b>3. Переноси</b>
+Учень тисне «Перенести» і бачить лише твої вільні години. Ти відповідаєш «Так» або «Ні». Поки не відповіси, урок лишається на старому місці.
+Можна й написати мені:
 <code>перенеси Марка з вівторка на четвер о 17</code>
-
-<b>Тебе не буде</b>
 <code>у п'ятницю мене не буде</code>
 
-<b>Оплата</b>
+<b>4. Оплата</b>
+Рахунок ведеться в уроках. Заплатили за 8 уроків:
 <code>Марк заплатив 8</code>
+Мінус означає борг. «Гроші» показує боржників і вміє їм нагадати.
 
-Увесь тиждень відкриває кнопка «Дзвоник» зліва внизу.`;
+<b>5. Кнопки</b>
+«Сьогодні»: уроки на сьогодні.
+«Учні»: список, оплата, посилання, прибрати учня.
+«Налаштування»: крайній термін переносу, тривалість уроку, робочі години.
+Синя кнопка «Дзвоник» зліва внизу: увесь тиждень на одному екрані.`;
+const STUDENT_HELP = `<b>Як це працює</b>
+
+Я нагадую про урок за день і за годину.
+Щоб перенести чи скасувати урок, натисни синю кнопку «Дзвоник» зліва внизу або «Перенести» під нагадуванням.
+Новий час обираєш із вільних годин репетитора. Урок переїде, коли репетитор підтвердить.
+Там же видно, скільки уроків оплачено.`;
 
 export async function handleUpdate(env: Env, u: any) {
   const now = Date.now();
@@ -33,12 +50,12 @@ export async function handleUpdate(env: Env, u: any) {
     if (code) return joinStudent(env, uid, code, now);
     if (!(await c.getTutor(env, uid)) && (await c.studentsOfContact(env, uid)).length) return studentHome(env, uid, now);
     await env.DB.prepare('INSERT OR IGNORE INTO tutors(id, name) VALUES(?, ?)').bind(uid, m.from.first_name ?? '').run();
-    return send(env, uid, `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>`, MENU);
+    return send(env, uid, `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>\n\nЯк усе працює, розкаже кнопка «Допомога».`, MENU);
   }
 
   const t = await c.getTutor(env, uid);
   if (!t) {
-    if ((await c.studentsOfContact(env, uid)).length) return studentHome(env, uid, now);
+    if ((await c.studentsOfContact(env, uid)).length) { if (text === '/help') await send(env, uid, STUDENT_HELP); return studentHome(env, uid, now); }
     return send(env, uid, 'Щоб вести свій розклад, натисни /start. Якщо ти учень, відкрий посилання від репетитора.');
   }
 
@@ -82,7 +99,7 @@ export async function handleUpdate(env: Env, u: any) {
 
   const st = parseStudent(text);
   if (st) return addStudent(env, t, st, now);
-  return send(env, uid, 'Не зрозумів. ' + HELP, MENU);
+  return send(env, uid, 'Не зрозумів. Ось приклади:\n<code>Марк, вт чт 16:00, 450</code>\n<code>перенеси Марка на четвер о 17</code>\n<code>Марк заплатив 8</code>\nПовна інструкція: кнопка «Допомога».', MENU);
 }
 
 async function addStudent(env: Env, t: c.Tutor, st: { name: string; days: number[]; time: number; price: number }, now: number) {
