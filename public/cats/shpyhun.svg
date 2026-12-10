@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 400 400" width="400" height="400"><defs>
+    <pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#131c45" stroke-opacity=".12" stroke-width="1.5"/></pattern>
+    <clipPath id="tile"><rect width="360" height="360" rx="34"/></clipPath>
+    <clipPath id="h1"><circle cx="150" cy="160" r="88"/></clipPath>
+    <clipPath id="b1"><ellipse cx="215" cy="272" rx="135" ry="76"/></clipPath>
+    <clipPath id="h2"><circle cx="180" cy="215" r="150"/></clipPath>
+  </defs><rect x="10" y="10" width="360" height="360" rx="34" fill="#131c45"/><rect width="360" height="360" rx="34" fill="#fff" stroke="#131c45" stroke-width="8"/><rect width="360" height="360" rx="34" fill="url(#g)"/><clipPath id="top"><rect width="360" height="236"/></clipPath><g clip-path="url(#tile)" stroke="#131c45" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+<g clip-path="url(#top)">
+<path d="M98 176L82 84l76 44z" fill="#c98b4f"/><path d="M262 176l16-92-76 44z" fill="#c98b4f"/>
+<path d="M106 150l-8-40 36 20zM254 150l8-40-36 20z" fill="#ff9aa2" stroke="none"/>
+<circle cx="180" cy="236" r="104" fill="#c98b4f"/>
+<path d="M160 138v30M180 134v36M200 138v30" stroke="#8a5a2b" stroke-width="8"/>
+<circle cx="140" cy="204" r="24" fill="#fff" stroke-width="7"/><circle cx="220" cy="204" r="24" fill="#fff" stroke-width="7"/>
+<circle cx="140" cy="210" r="12" fill="#131c45" stroke="none"/><circle cx="220" cy="210" r="12" fill="#131c45" stroke="none"/>
+<circle cx="144" cy="205" r="4" fill="#fff" stroke="none"/><circle cx="224" cy="205" r="4" fill="#fff" stroke="none"/>
+</g>
+<rect x="-20" y="236" width="400" height="160" fill="#ffc400"/>
+<ellipse cx="104" cy="240" rx="34" ry="20" fill="#fff"/><ellipse cx="256" cy="240" rx="34" ry="20" fill="#fff"/>
+<path d="M94 240v12M106 240v12M246 240v12M258 240v12" stroke-width="5"/>
+</g>
+</svg>

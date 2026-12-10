@@ -12,13 +12,13 @@ createServer((req, res) => {
   req.on('data', (d) => (body += d));
   req.on('end', () => {
     const method = req.url.split('/').pop();
-    if (method !== 'getMe') sent.push({ method, ...JSON.parse(body || '{}') });
+    if (method !== 'getMe') { const b = JSON.parse(body || '{}'); sent.push({ method, ...b, text: b.text ?? b.caption }); }
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ ok: true, result: method === 'getMe' ? { username: 'dzv_test_bot' } : { message_id: 1 } }));
   });
 }).listen(STUB);
 
-writeFileSync('.dev.vars', `BOT_TOKEN=${TOKEN}\nWEBHOOK_SECRET=${SECRET}\nTG_API=http://127.0.0.1:${STUB}\n`);
+writeFileSync('.dev.vars', `BOT_TOKEN=${TOKEN}\nWEBHOOK_SECRET=${SECRET}\nTG_API=http://127.0.0.1:${STUB}\nPUBLIC_URL=http://127.0.0.1:${PORT}\n`);
 rmSync('.wrangler/state', { recursive: true, force: true });
 execSync('npx wrangler d1 execute dzvonyk --local --file=schema.sql', { stdio: 'ignore' });
 const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--test-scheduled'], { stdio: 'ignore' });
@@ -126,6 +126,9 @@ try {
 
   assert.equal((await fetch(`${base}/__scheduled?cron=*`)).status, 200, 'cron runs');
   assert.equal((await fetch(`${base}/app/`)).status, 200, 'mini app is served');
+  assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kadet/.test(c.photo)), 'greeting comes with Kadet');
+  assert.ok(sent.some((c) => c.method === 'sendPhoto' && /kytsia/.test(c.photo)), 'move request comes with Kytsia');
+  assert.equal((await fetch(`${base}/cats/kadet.png`)).status, 200, 'cat pictures are served');
   console.log('E2E OK');
 } catch (e) {
   console.error('E2E FAILED\n', e);

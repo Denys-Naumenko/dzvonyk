@@ -2,7 +2,7 @@
 import * as c from './core';
 import { matchName, parseAbsent, parseMove, parsePaid, parseStudent } from './logic';
 import { dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
-import { b, botUsername, Env, esc, kb, send, tg } from './tg';
+import { b, botUsername, Env, esc, kb, send, sendCat, tg } from './tg';
 
 const MENU = { keyboard: [[{ text: 'Сьогодні' }, { text: 'Учні' }], [{ text: 'Гроші' }, { text: 'Налаштування' }], [{ text: 'Допомога' }]], resize_keyboard: true };
 const HELP = `<b>Як працює Дзвоник</b>
@@ -50,7 +50,7 @@ export async function handleUpdate(env: Env, u: any) {
     if (code) return joinStudent(env, uid, code, now);
     if (!(await c.getTutor(env, uid)) && (await c.studentsOfContact(env, uid)).length) return studentHome(env, uid, now);
     await env.DB.prepare('INSERT OR IGNORE INTO tutors(id, name) VALUES(?, ?)').bind(uid, m.from.first_name ?? '').run();
-    return send(env, uid, `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>\n\nЯк усе працює, розкаже кнопка «Допомога».`, MENU);
+    return sendCat(env, uid, 'kadet', `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>\n\nЯк усе працює, розкаже кнопка «Допомога».`, MENU);
   }
 
   const t = await c.getTutor(env, uid);
@@ -153,7 +153,7 @@ async function money(env: Env, t: c.Tutor, now: number) {
   const done = await env.DB.prepare("SELECT COUNT(*) n FROM lessons WHERE tutor_id = ? AND status = 'done' AND start_ts >= ?").bind(t.id, from).first<{ n: number }>();
   const debt = (await c.studentsOf(env, t.id)).filter((s) => s.balance < 0);
   const lines = debt.map((s) => `${esc(s.name)}, ${-s.balance} ур., ${-s.balance * s.price} грн`);
-  return send(env, t.id, `<b>Цього місяця проведено уроків: ${done?.n ?? 0}</b>\n${debt.length ? 'Не оплачено:\n' + lines.join('\n') : 'Боргів нема.'}`,
+  return sendCat(env, t.id, 'bantyk', `<b>Цього місяця проведено уроків: ${done?.n ?? 0}</b>\n${debt.length ? 'Не оплачено:\n' + lines.join('\n') : 'Боргів нема.'}`,
     debt.length ? kb([[b('Нагадати боржникам', 'debt')]]) : undefined);
 }
 
@@ -177,7 +177,9 @@ async function onCallback(env: Env, q: any, now: number) {
   const uid: number = q.from.id, [a, x, y] = String(q.data).split(':'), id = +x;
   const chat = q.message?.chat.id, mid = q.message?.message_id;
   const answer = (text = '') => tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: text.replace(/<[^>]+>/g, '').slice(0, 190) });
-  const replace = (text: string, markup?: unknown) => tg(env, 'editMessageText', { chat_id: chat, message_id: mid, text, parse_mode: 'HTML', reply_markup: markup });
+  const replace = (text: string, markup?: unknown) => q.message?.photo
+    ? tg(env, 'editMessageCaption', { chat_id: chat, message_id: mid, caption: text, parse_mode: 'HTML', reply_markup: markup })
+    : tg(env, 'editMessageText', { chat_id: chat, message_id: mid, text, parse_mode: 'HTML', reply_markup: markup });
   const t = await c.getTutor(env, uid);
 
   if (a === 'ok') {

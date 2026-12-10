@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 400 400" width="400" height="400"><defs>
+    <pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#131c45" stroke-opacity=".12" stroke-width="1.5"/></pattern>
+    <clipPath id="tile"><rect width="360" height="360" rx="34"/></clipPath>
+    <clipPath id="h1"><circle cx="150" cy="160" r="88"/></clipPath>
+    <clipPath id="b1"><ellipse cx="215" cy="272" rx="135" ry="76"/></clipPath>
+    <clipPath id="h2"><circle cx="180" cy="215" r="150"/></clipPath>
+  </defs>
+    <rect x="10" y="10" width="360" height="360" rx="34" fill="#131c45"/>
+    <rect width="360" height="360" rx="34" fill="#cfdcff" stroke="#131c45" stroke-width="8"/>
+    <g clip-path="url(#tile)" stroke="#131c45" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M62 128L40 22l92 50z" fill="#f6c48a"/><path d="M298 128l22-106-92 50z" fill="#f6c48a"/>
+      <path d="M70 98L58 48l44 24zM290 98l12-50-44 24z" fill="#ff9aa2" stroke="none"/>
+      <path d="M30 215l-34-22 30-10-32-30 44-2M330 215l34-22-30-10 32-30-44-2M24 260l-30 6 26 18-22 26 40-8M336 260l30 6-26 18 22 26-40-8" fill="#fff6e6"/>
+      <circle cx="180" cy="215" r="150" fill="#fff6e6"/>
+      <g clip-path="url(#h2)" stroke="none"><ellipse cx="180" cy="92" rx="110" ry="62" fill="#f6c48a"/><ellipse cx="180" cy="222" rx="52" ry="70" fill="#f9d7ac"/></g>
+      <circle cx="180" cy="215" r="150" fill="none"/>
+      <ellipse cx="104" cy="190" rx="19" ry="10" fill="#131c45" transform="rotate(6 104 192)"/><ellipse cx="256" cy="190" rx="19" ry="10" fill="#131c45" transform="rotate(-6 256 192)"/>
+      <circle cx="110" cy="186" r="4.5" fill="#fff" stroke="none"/><circle cx="262" cy="186" r="4.5" fill="#fff" stroke="none"/>
+      <path d="M82 180q22-14 46 0M232 180q24-14 46 0" fill="none" stroke-width="8"/>
+      <path d="M140 236q40-14 80 0-8 44-40 50-32-6-40-50z" fill="#ff9aa2"/>
+      <path d="M180 286v16M180 302q-28 26-56 6M180 302q28 26 56 6" fill="none" stroke-width="7"/>
+      <path d="M96 262l-84-14M98 280l-82 14M264 262l84-14M262 280l82 14" stroke-width="4"/>
+    </g>
+</svg>

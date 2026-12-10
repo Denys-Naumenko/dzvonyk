@@ -16,6 +16,10 @@ body{margin:0;background-color:var(--paper);color:var(--ink);font:16px/1.45 "One
 h1{font-family:"Unbounded","Arial Black",sans-serif;font-size:30px;font-weight:900;letter-spacing:-.03em;margin:0;text-transform:uppercase;line-height:1}
 .hero{background:var(--bell);border:2.5px solid var(--ink);border-radius:20px;box-shadow:var(--hard);padding:16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .hero p{margin:6px 0 0;font-weight:500;font-size:14px}
+.hero{overflow:hidden}
+.hero img{width:92px;flex:none;margin:-8px -6px -34px 0}
+.nap{display:flex;align-items:center;gap:12px}
+.nap img{width:64px;flex:none}
 .hero svg{width:54px;height:54px;flex:none;transform-origin:50% 6%;animation:ring 3s ease-in-out infinite}
 @keyframes ring{0%,55%,100%{transform:rotate(0)}8%{transform:rotate(16deg)}18%{transform:rotate(-14deg)}28%{transform:rotate(10deg)}38%{transform:rotate(-6deg)}46%{transform:rotate(3deg)}}
 @media (prefers-reduced-motion:reduce){.hero svg{animation:none}}
@@ -104,11 +108,13 @@ async function load() {
   render();
 }
 const BELL = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="8" r="5" fill="#131c45"/><path d="M22 62c5-6 6-14 6-24a20 20 0 0 1 40 0c0 10 1 18 6 24z" fill="#fff" stroke="#131c45" stroke-width="5" stroke-linejoin="round"/><path d="M16 64h64" stroke="#131c45" stroke-width="6" stroke-linecap="round"/><circle cx="48" cy="77" r="7" fill="#ff4b3a" stroke="#131c45" stroke-width="4"/></svg>';
-function hero(title, sub) {
+function img(name) { const i = el('img'); i.src = '/cats/' + name + '.svg'; i.alt = ''; return i; }
+function hero(title, sub, cat) {
   const h = el('div', 'hero', null, [el('div', '', null, [el('h1', '', title), el('p', '', sub)])]);
-  h.insertAdjacentHTML('beforeend', BELL);
+  if (cat) h.appendChild(img(cat)); else h.insertAdjacentHTML('beforeend', BELL);
   return h;
 }
+function nap(text) { return el('div', 'nap', null, [img('spliukh'), el('span', 'soft', text)]); }
 const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
 const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 function freeRanges(items, dur) {
@@ -156,7 +162,7 @@ function renderStudent() {
     out.push(first
       ? el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', first.when),
           el('div', 'btns', null, [btn('Перенести', '', () => moveSheet(first.id, first.when)), btn('Скасувати', '', () => lessonSheet(first.id, first.when))])])
-      : el('div', 'card', null, [el('span', 'soft', 'Найближчих уроків нема.')]));
+      : el('div', 'card', null, [nap('Найближчих уроків нема.')]));
     if (s.lessons.length > 1) out.push(el('div', 'card', null, s.lessons.slice(1).map((l) => {
       const r = el('button', 'row', null, [el('span', '', l.when), el('span', 'pill' + (l.moved ? ' red' : ''), l.moved ? 'перенесено' : 'за розкладом')]);
       r.onclick = () => lessonSheet(l.id, l.when);
@@ -184,7 +190,7 @@ function renderTutor() {
         r.onclick = () => lessonSheet(i.id, i.name.split(',')[0] + ', ' + d.d + ' ' + i.t);
         return r;
       });
-      if (!busy.length) body.push(el('span', 'soft', 'Уроків нема'));
+      if (!busy.length) body.push(nap('Уроків нема. Сплюх відпочиває.'));
       if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
       return el('div', 'dcard', null, [
         el('div', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', busy.filter((i) => i.kind === 'lesson').length ? busy.filter((i) => i.kind === 'lesson').length + ' ур.' : '')]),
@@ -192,7 +198,7 @@ function renderTutor() {
       ]);
     });
     const total = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
-    return [hero('Тиждень', 'Уроків на 7 днів: ' + total + '. Тисни на урок, щоб перенести чи скасувати.'), tabs, el('div', 'stack', null, days)];
+    return [hero('Тиждень', 'Уроків на 7 днів: ' + total + '. Тисни на урок, щоб перенести чи скасувати.', 'shpyhun'), tabs, el('div', 'stack', null, days)];
   }
   const rows = state.students.map((s) => {
     const r = el('button', 'row', null, [

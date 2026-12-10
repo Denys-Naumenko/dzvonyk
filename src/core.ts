@@ -1,7 +1,7 @@
 // Everything that reads or changes the schedule. The chat and the Mini App both call these.
 import { freeSlots, overlaps } from './logic';
 import { dateKey, dayStart, hm, label, parts } from './time';
-import { b, Env, esc, kb, send } from './tg';
+import { b, Cat, Env, esc, kb, send, sendCat } from './tg';
 
 export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null };
 export type Student = { id: number; tutor_id: number; name: string; price: number; code: string; balance: number };
@@ -31,9 +31,9 @@ export const pendingMoves = (env: Env, tutorId: number) =>
     `SELECT m.id, m.lesson_id, m.new_ts, m.by, s.name sname FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id
      WHERE l.tutor_id = ? AND m.status = 'pending'`, tutorId);
 
-export async function notifyStudent(env: Env, studentId: number, text: string, markup?: unknown) {
+export async function notifyStudent(env: Env, studentId: number, text: string, markup?: unknown, cat?: Cat) {
   const ids = await all<{ tg_id: number }>(env, 'SELECT tg_id FROM contacts WHERE student_id = ?', studentId);
-  for (const c of ids) await send(env, c.tg_id, text, markup);
+  for (const c of ids) await (cat ? sendCat(env, c.tg_id, cat, text, markup) : send(env, c.tg_id, text, markup));
   return ids.length;
 }
 
@@ -103,7 +103,7 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
   const id = mv.meta.last_row_id;
   const yesNo = kb([[b('Так', `ma:${id}`), b('Ні', `md:${id}`)]]);
   if (by === 'student') {
-    await send(env, t.id, `<b>${esc(l.sname)}</b> хоче перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>.`, yesNo);
+    await sendCat(env, t.id, 'kytsia', `<b>${esc(l.sname)}</b> хоче перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Киця чекає на твою відповідь.`, yesNo);
     return { ok: true, msg: `Запит надіслано. Поки репетитор не підтвердить, урок лишається ${label(l.start_ts)}.` };
   }
   const n = await notifyStudent(env, l.student_id, `Репетитор пропонує перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Підходить?`, yesNo);
@@ -199,7 +199,7 @@ export async function cron(env: Env, now: number) {
         await notifyStudent(env, l.student_id, `Через годину урок: <b>${label(l.start_ts)}</b>.`);
       } else if (left > 2 * H && !l.r24 && t.remind_day) {
         await run(env, 'UPDATE lessons SET r24 = 1 WHERE id = ?', l.id);
-        await notifyStudent(env, l.student_id, `Нагадую про урок: <b>${label(l.start_ts)}</b>. Будеш?`, kb([[b('Буду', `ok:${l.id}`), b('Перенести', `mv:${l.id}`)]]));
+        await notifyStudent(env, l.student_id, `Нагадую про урок: <b>${label(l.start_ts)}</b>. Білий стежить. Будеш?`, kb([[b('Буду', `ok:${l.id}`), b('Перенести', `mv:${l.id}`)]]), 'bilyi');
       }
     }
     const p = parts(now), key = dateKey(now);
