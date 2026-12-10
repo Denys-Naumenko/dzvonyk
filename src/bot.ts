@@ -1,6 +1,6 @@
 // The chat side: what the tutor and the students type and tap.
 import * as c from './core';
-import { matchName, overlaps, parseAbsent, parseAdjust, parseExtra, parseMove, parsePaid, parsePrice, parseReschedule, parseStudent, Slot } from './logic';
+import { matchName, overlaps, parseAbsent, parseAdjust, parseExtra, parseMove, parseNote, parsePaid, parsePrice, parseReschedule, parseStudent, Slot } from './logic';
 import { atDay, DAY_SHORT, dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Cat, Env, esc, kb, send, sendCat, tg } from './tg';
 
@@ -52,7 +52,8 @@ const HELP = `<b>Як працює Дзвоник</b>
 <b>5. Кнопки</b>
 «Сьогодні»: уроки на сьогодні.
 «Тиждень»: графік на сім днів уперед.
-«Учні»: список, оплата, посилання, прибрати учня.
+«Учні»: список, оплата, посилання, помітка, прибрати учня.
+Помітка: коротка примітка про учня, яку бачиш лише ти. Зручно, коли є двоє з однаковим іменем. Кнопка «Помітка» в картці учня або <code>Марк помітка: 7 клас, НМТ</code>
 «Не відбувся»: повернути на рахунок урок, якого не було.
 «Налаштування»: крайній термін переносу, тривалість уроку, робочі години.
 «Котики»: уся команда, яка тут працює.
@@ -88,6 +89,17 @@ export async function handleUpdate(env: Env, u: any) {
   if (text === 'Котики' || text === '/cats') {
     for (const [cat, about] of CATS) await sendCat(env, uid, cat, about);
     return;
+  }
+
+  // The tutor pressed «Помітка» on a student card: the next message is that note.
+  const waitNote = await env.DB.prepare('SELECT v FROM kv WHERE k = ?').bind(`note:${uid}`).first<{ v: string }>();
+  if (waitNote) {
+    await env.DB.prepare('DELETE FROM kv WHERE k = ?').bind(`note:${uid}`).run();
+    const s = await c.getStudent(env, +waitNote.v);
+    if (s && s.tutor_id === uid && !MENU.keyboard.flat().some((k) => k.text === text) && !text.startsWith('/')) {
+      await env.DB.prepare('UPDATE students SET note = ? WHERE id = ?').bind(text.slice(0, 200), s.id).run();
+      return send(env, uid, `Помітку для ${esc(s.name)} збережено. Її бачиш лише ти.`, MENU);
+    }
   }
 
   const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -218,6 +230,14 @@ export async function handleUpdate(env: Env, u: any) {
     return send(env, uid, `Виправив рахунок ${esc(s.name)}. Тепер ${c.balanceText(upd)}.`);
   }
 
+  const nt = parseNote(text);
+  if (nt) {
+    const s = matchName(students, nt.name);
+    if (!s) return send(env, uid, `Не знайшов учня «${esc(nt.name)}». Якщо є учні з однаковим іменем, відкрий потрібного в «Учні» і натисни «Помітка».`);
+    await env.DB.prepare('UPDATE students SET note = ? WHERE id = ?').bind(nt.note, s.id).run();
+    return send(env, uid, nt.note ? `Помітку для ${esc(s.name)} збережено: «${esc(nt.note)}». Її бачиш лише ти.` : `Помітку для ${esc(s.name)} прибрав.`);
+  }
+
   const pr = parsePrice(text);
   if (pr) {
     const s = matchName(students, pr.name);
@@ -290,7 +310,7 @@ async function studentHome(env: Env, uid: number, now: number) {
 async function studentsList(env: Env, t: c.Tutor) {
   const list = await c.studentsOf(env, t.id);
   if (!list.length) return send(env, t.id, 'Учнів ще нема. Напиши, наприклад:\n<code>Марк, вт чт 16:00, 450</code>');
-  return send(env, t.id, '<b>Учні</b>. Тисни на учня, щоб записати оплату чи взяти посилання.', kb(list.map((s) => [b(`${s.name} · ${c.balanceText(s)}`, `st:${s.id}`)])));
+  return send(env, t.id, '<b>Учні</b>. Тисни на учня, щоб записати оплату чи взяти посилання.', kb(list.map((s) => [b(`${s.name}${s.note ? ` (${s.note.slice(0, 18)})` : ''} · ${c.balanceText(s)}`, `st:${s.id}`)])));
 }
 
 async function studentCard(env: Env, t: c.Tutor, id: number) {
@@ -298,8 +318,8 @@ async function studentCard(env: Env, t: c.Tutor, id: number) {
   if (!s || s.tutor_id !== t.id) return;
   const link = `https://t.me/${await botUsername(env)}?start=${s.code}`, first = esc(s.name.split(' ')[0]);
   const joined = await env.DB.prepare('SELECT COUNT(*) n FROM contacts WHERE student_id = ?').bind(s.id).first<{ n: number }>();
-  return send(env, t.id, `<b>${esc(s.name)}</b>\n${await c.schedText(env, s.id)} · ${s.price} грн\nОплата: ${c.balanceText(s)}\n${joined?.n ? `Підключено до бота: ${joined.n}` : 'До бота ще ніхто не підключився'}\n\nПосилання для учня:\n${link}\n\nМожна написати:\n<code>${first} ціна 500</code>\n<code>${first} баланс 5</code>\n<code>${first} тепер вт 17:00 чт 18:00</code>`,
-    kb([[b('+1 урок', `pay:${s.id}:1`), b('+4', `pay:${s.id}:4`), b('+8', `pay:${s.id}:8`), b('−1', `pay:${s.id}:-1`)], [b('Прибрати учня', `del:${s.id}`)]]));
+  return send(env, t.id, `<b>${esc(s.name)}</b>\n${s.note ? `Помітка (бачиш лише ти): <i>${esc(s.note)}</i>\n` : ''}${await c.schedText(env, s.id)} · ${s.price} грн\nОплата: ${c.balanceText(s)}\n${joined?.n ? `Підключено до бота: ${joined.n}` : 'До бота ще ніхто не підключився'}\n\nПосилання для учня:\n${link}\n\nМожна написати:\n<code>${first} помітка: текст</code>\n<code>${first} ціна 500</code>\n<code>${first} баланс 5</code>\n<code>${first} тепер вт 17:00 чт 18:00</code>`,
+    kb([[b('+1 урок', `pay:${s.id}:1`), b('+4', `pay:${s.id}:4`), b('+8', `pay:${s.id}:8`), b('−1', `pay:${s.id}:-1`)], [b(s.note ? 'Змінити помітку' : 'Помітка', `nt:${s.id}`), b('Прибрати учня', `del:${s.id}`)]]));
 }
 
 async function money(env: Env, t: c.Tutor, now: number) {
@@ -439,6 +459,13 @@ async function onCallback(env: Env, q: any, now: number) {
     const v = settingsView((await c.getTutor(env, uid))!);
     await answer('Збережено');
     return replace(v.text, v.markup);
+  }
+  if (a === 'nt') {
+    const s = await c.getStudent(env, id);
+    if (!s || s.tutor_id !== t.id) return answer();
+    await env.DB.prepare('INSERT OR REPLACE INTO kv(k, v) VALUES(?, ?)').bind(`note:${uid}`, String(s.id)).run();
+    await answer();
+    return send(env, uid, `Напиши помітку для <b>${esc(s.name)}</b> наступним повідомленням. Наприклад: «7 клас, готуємось до НМТ, мама Ірина». Її бачиш лише ти, учень і батьки її не бачать.`);
   }
   if (a === 'ab') { await answer(); return replace(await c.markAbsent(env, t, id * 60000, now)); }
   if (a === 'un') { const r = await c.undoLesson(env, id, t.id); await answer(); return replace(r.msg); }

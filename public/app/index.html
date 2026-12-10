@@ -202,7 +202,7 @@ function renderTutor() {
   }
   const rows = state.students.map((s) => {
     const r = el('button', 'row', null, [
-      el('span', '', null, [el('b', '', s.name), el('div', 'soft', s.sched + ' · ' + s.price + ' грн')]),
+      el('span', '', null, [el('b', '', s.name), el('div', 'soft', s.sched + ' · ' + s.price + ' грн')].concat(s.note ? [el('div', 'soft', '✎ ' + s.note)] : [])),
       el('span', 'pill' + (s.balance < 0 ? ' red' : ''), balanceText(s)),
     ]);
     r.onclick = () => openSheet([el('h2', '', s.name + ': записати оплату'), el('p', 'soft', 'Скільки уроків оплачено?'),

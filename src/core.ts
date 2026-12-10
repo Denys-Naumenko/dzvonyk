@@ -4,7 +4,7 @@ import { atDay, dateKey, dayStart, hm, label, minutesOf, parts } from './time';
 import { b, Cat, Env, esc, kb, send, sendCat } from './tg';
 
 export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null };
-export type Student = { id: number; tutor_id: number; name: string; price: number; code: string; balance: number };
+export type Student = { id: number; tutor_id: number; name: string; price: number; code: string; balance: number; note: string | null };
 export type Lesson = { id: number; tutor_id: number; student_id: number; origin_ts: number; start_ts: number; status: string; sname: string; price: number; r24: number; r1: number; confirmed: number; absent: number; extra: number };
 export type Result = { ok: boolean; msg: string; moveId?: number };
 const H = 3600000;

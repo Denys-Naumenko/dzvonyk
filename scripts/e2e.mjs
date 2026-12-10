@@ -162,6 +162,10 @@ try {
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 9`), TUTOR), /уже зайнято/, 'an extra lesson cannot land on a taken hour');
   assert.match(textOf(await msg(TUTOR, `додай Леву урок у ${wd} о 13`), TUTOR), /Додав разовий урок: Лев/);
 
+  assert.match(textOf(await msg(TUTOR, 'Марк помітка: 7 клас, НМТ'), TUTOR), /бачиш лише ти/);
+  assert.equal((await state(TUTOR)).students.find((s) => s.name === 'Марк').note, '7 клас, НМТ');
+  assert.equal(JSON.stringify(await state(KID)).includes('НМТ'), false, 'the student never sees the note');
+
   // Tutor is away: asked first, then students are told and the lessons are not charged.
   calls = await msg(TUTOR, `у ${wd} мене не буде`);
   assert.match(textOf(calls, TUTOR), /Написати учням, що тебе не буде\?/);

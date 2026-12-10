@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSlots, matchName, parseAbsent, parseAdjust, parsePrice, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
+import { freeSlots, matchName, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -57,6 +57,8 @@ describe('parsing', () => {
     expect(parsePaid('Марк заплатив 4000')).toEqual({ name: 'марк', n: 4000 });
     expect(parseAdjust('Марк мінус 3')).toEqual({ name: 'марк', op: 'мінус', n: 3 });
     expect(parseAdjust('Марк баланс 5')).toEqual({ name: 'марк', op: 'баланс', n: 5 });
+    expect(parseNote('Марк помітка: 7 клас, НМТ')).toEqual({ name: 'марк', note: '7 клас, НМТ' });
+    expect(parseNote('Марк помітка')).toEqual({ name: 'марк', note: '' });
     expect(parsePrice('Марк ціна 500')).toEqual({ name: 'марк', price: 500 });
     expect(parsePaid('Марк заплатив 8')).toEqual({ name: 'марк', n: 8 });
     expect(parsePaid('Соня оплатила за 4')).toEqual({ name: 'соня', n: 4 });

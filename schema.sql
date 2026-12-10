@@ -5,7 +5,9 @@ CREATE TABLE IF NOT EXISTS tutors(
   remind_day INTEGER DEFAULT 1, last_digest TEXT);
 CREATE TABLE IF NOT EXISTS students(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, name TEXT NOT NULL,
-  price INTEGER DEFAULT 0, code TEXT UNIQUE, balance INTEGER DEFAULT 0, active INTEGER DEFAULT 1);
+  price INTEGER DEFAULT 0, code TEXT UNIQUE, balance INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
+  note TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS contacts(tg_id INTEGER, student_id INTEGER, PRIMARY KEY(tg_id, student_id));
 CREATE TABLE IF NOT EXISTS regular(
   id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, weekday INTEGER, time_min INTEGER);
@@ -19,4 +21,5 @@ CREATE INDEX IF NOT EXISTS lessons_tutor ON lessons(tutor_id, start_ts);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY AUTOINCREMENT, lesson_id INTEGER NOT NULL, new_ts INTEGER NOT NULL,
   by TEXT NOT NULL, status TEXT DEFAULT 'pending', created INTEGER);
+-- students.note: a private remark of the tutor, never shown to the student (added by ALTER on production)
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);

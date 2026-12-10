@@ -113,6 +113,12 @@ export function parseAdjust(text: string) {
   return m ? { name: m[1], op: m[2] as 'мінус' | 'плюс' | 'баланс', n: +m[3] } : null;
 }
 
+/** "Марк помітка: 7 клас, готуємось до НМТ". An empty text clears the note. */
+export function parseNote(text: string) {
+  const m = /^(\S+)\s+(?:помітка|помітку|нотатка|нотатку|примітка|примітку)\s*:?\s*([\s\S]*)$/i.exec(text.trim());
+  return m ? { name: m[1].toLowerCase(), note: m[2].trim().slice(0, 200) } : null;
+}
+
 /** "Марк ціна 500" */
 export function parsePrice(text: string) {
   const m = /^(\S+)\s+ціна\s+(\d{2,5})/i.exec(norm(text));

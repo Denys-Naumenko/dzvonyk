@@ -47,7 +47,7 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
         days.push({ d: DAY_SHORT[p.wd], date: `${p.d}.${String(p.m).padStart(2, '0')}`, items });
       }
       const students: unknown[] = [];
-      for (const s of await c.studentsOf(env, t.id)) students.push({ id: s.id, name: s.name, sched: await c.schedText(env, s.id), price: s.price, balance: s.balance });
+      for (const s of await c.studentsOf(env, t.id)) students.push({ id: s.id, name: s.name, sched: await c.schedText(env, s.id), price: s.price, balance: s.balance, note: s.note ?? '' });
       return json({ role: 'tutor', dur: t.dur, days, students });
     }
     const mine = kids;
