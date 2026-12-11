@@ -561,6 +561,62 @@ try {
   assert.ok(!/14\.03|bday|03-14/.test(JSON.stringify(await state(NINA_KID))), 'the family does not see the birthday field');
   assert.equal((await actAs(T3, { a: 'edit', id: nina.id, name: 'Ніна', price: 350, bday: '31.02' })).ok, false, 'a wrong date is refused');
 
+  // ---------- Students without a weekly time (tutor 31) ----------
+  const T4 = 31, MARK_KID = 32, DANA_KID = 33;
+  await msg(T4, '/start'); await tap(T4, 'role:t');
+  let out4 = textOf(await msg(T4, 'Марк, 450\nДана, 400, 90 хв\nТарас, пн 12:00 ср 12:00, 500'), T4);
+  assert.match(out4, /Додав: <b>Марк<\/b>, без постійного часу, 450/);
+  assert.match(out4, /Додав: <b>Дана<\/b>, без постійного часу, 400 грн за урок, 90 хв/);
+  const codes4 = [...out4.matchAll(/start=(\w+)/g)].map((m) => m[1]);
+  await msg(MARK_KID, `/start ${codes4[0]}`); await msg(DANA_KID, `/start ${codes4[1]}`);
+  let st4 = await state(T4);
+  const fMark = st4.students.find((s) => s.name === 'Марк'), fDana = st4.students.find((s) => s.name === 'Дана'), fTaras = st4.students.find((s) => s.name === 'Тарас');
+  assert.deepEqual([fMark.flex, fMark.sched, fTaras.flex], [true, '', false]);
+  assert.equal((await actAs(T4, { a: 'add', name: 'Ліна', price: 500, flex: true })).ok, true, 'Mini App adds without a day');
+  assert.equal((await actAs(T4, { a: 'add', name: 'Зоя', price: 500, slots: [] })).ok, false, 'without the toggle a day is required');
+  // Switch both ways.
+  assert.match(textOf(await msg(T4, 'Тарас без розкладу'), T4), /Тарас тепер без постійного часу/);
+  assert.equal(sql(`SELECT COUNT(*) n FROM regular WHERE student_id = ${fTaras.id}`)[0].n, 0);
+  assert.equal(sql(`SELECT COUNT(*) n FROM lessons WHERE student_id = ${fTaras.id} AND status = 'planned' AND extra = 0`)[0].n, 0, 'weekly lessons ahead removed');
+  assert.equal((await actAs(T4, { a: 'edit', id: fTaras.id, name: 'Тарас', price: 500, slots: [{ day: 2, time: 720 }] })).ok, true);
+  assert.equal((await state(T4)).students.find((s) => s.id === fTaras.id).sched, 'вт 12:00');
+  // Mark books in the Mini App; the hour is held; Dana is refused for it; the tutor says yes.
+  const fKs = await state(MARK_KID);
+  assert.equal(fKs.students[0].flex, true);
+  const free4 = (await actAs(MARK_KID, { a: 'bookslots', sid: fMark.id })).slots;
+  assert.ok(free4.length > 5, 'free hours offered');
+  assert.ok(free4.every((x) => x.ts >= Date.now() + 12 * 3600000), 'minimum notice respected');
+  const fPick = free4[free4.length - 1].ts;
+  let b4 = await actAs(MARK_KID, { a: 'book', sid: fMark.id, ts: fPick });
+  assert.equal(b4.ok, true, b4.msg);
+  assert.match((await actAs(MARK_KID, { a: 'book', sid: fMark.id, ts: fPick })).msg, /уже надіслано/, 'double tap is harmless');
+  assert.ok(!(await actAs(DANA_KID, { a: 'bookslots', sid: fDana.id })).slots.some((x) => x.ts === fPick), 'held hour not offered to Dana');
+  assert.match((await actAs(DANA_KID, { a: 'book', sid: fDana.id, ts: fPick })).msg, /зайнят/, 'Dana gets a clear refusal');
+  assert.equal((await actAs(DANA_KID, { a: 'book', sid: fMark.id, ts: fPick + 3600000 })).ok, false, 'cannot book for someone else');
+  st4 = await state(T4);
+  const fBk = st4.bookings.find((x) => x.sid === fMark.id);
+  assert.ok(fBk, 'the tutor sees the request');
+  assert.equal((await actAs(MARK_KID, { a: 'offer', id: fBk.id, yes: true })).ok, false, 'a student cannot confirm');
+  assert.equal((await actAs(T4, { a: 'offer', id: fBk.id, yes: true })).ok, true);
+  assert.equal(sql(`SELECT COUNT(*) n FROM lessons WHERE student_id = ${fMark.id} AND start_ts = ${fPick} AND extra = 1 AND status = 'planned'`)[0].n, 1, 'the lesson exists');
+  // Dana books in the chat (day, hour), the tutor says no, the hour is free again.
+  calls = await tap(DANA_KID, `bk:${fDana.id}`);
+  const day4 = btnOf(calls, /^bd:/);
+  calls = await tap(DANA_KID, day4);
+  const hour4 = btnOf(calls, /^bs:/);
+  calls = await tap(DANA_KID, hour4);
+  assert.match(textOf(calls, DANA_KID), /Запит на урок/);
+  const no4 = btnOf(calls, /^wn:/);
+  assert.ok(no4, 'the tutor gets Так/Ні');
+  calls = await tap(T4, no4);
+  assert.match(textOf(calls, DANA_KID), /не підтвердив/);
+  assert.ok((await actAs(DANA_KID, { a: 'bookslots', sid: fDana.id })).slots.some((x) => x.ts === +hour4.split(':')[2] * MIN), 'the hour is free again');
+  // Limit: 3 waiting.
+  const fMany = (await actAs(DANA_KID, { a: 'bookslots', sid: fDana.id })).slots.slice(-12).filter((x, i) => i % 3 === 0);
+  for (const x of fMany.slice(0, 3)) assert.equal((await actAs(DANA_KID, { a: 'book', sid: fDana.id, ts: x.ts })).ok, true);
+  assert.match((await actAs(DANA_KID, { a: 'book', sid: fDana.id, ts: fMany[3].ts })).msg, /вже 3 запити/);
+  assert.ok(!/Марк|Тарас/.test(JSON.stringify(await state(DANA_KID))), 'Dana sees no other names');
+
   const from = sent.length;
   await msg(TUTOR, 'Котики');
   await sleep(1500);

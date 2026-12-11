@@ -70,7 +70,7 @@ async function tutorState(env: Env, t: c.Tutor, now: number) {
   for (const s of list) {
     const mine = reg.results.filter((r) => r.student_id === s.id);
     const mate = s.pair ? byId.get(s.pair) : undefined, shared = !!mate && s.pair_mode === 'shared';
-    students.push({ id: s.id, name: s.name, icon: s.icon ?? '', dur: c.durOf(s, t), sched: c.schedOf(mine), slots: mine.map((r) => ({ day: r.weekday, time: r.time_min })),
+    students.push({ id: s.id, name: s.name, icon: s.icon ?? '', dur: c.durOf(s, t), sched: c.schedOf(mine), flex: !mine.length, slots: mine.map((r) => ({ day: r.weekday, time: r.time_min })),
       price: s.price, balance: s.balance, note: s.note ?? '', joined: joinedBy.get(s.id) ?? 0, link: bot_ ? `https://t.me/${bot_}?start=${s.code}` : '',
       pair: mate ? { id: mate.id, name: mate.name, mode: s.pair_mode ?? 'each' } : null,
       // In a pair with one account the balance and price live on the member with the smaller id.
@@ -82,6 +82,8 @@ async function tutorState(env: Env, t: c.Tutor, now: number) {
   const m = await c.monthMoney(env, t.id, monthStart);
   return {
     role: 'tutor', now, name: t.name, dur: t.dur, days, students,
+    // Booking requests of students without a weekly time, waiting for «Так» or «Ні».
+    bookings: offers.filter((o) => o.kind === 'book' && o.status === 'claimed').map((o) => ({ id: o.id, sid: o.sid, name: o.sname ?? '', icon: (o.sid && byId.get(o.sid)?.icon) || '', when: label(o.ts), dur: o.dur })),
     pending: moves.map((x) => ({ id: x.id, lesson: x.lesson_id, name: x.sname, icon: x.pair ? '' : x.icon, from: label(x.start_ts), to: label(x.new_ts), by: x.by })),
     recent: (await c.recentDone(env, t.id, now)).map((l) => ({ id: l.id, name: l.sname, icon: l.icon, when: label(l.start_ts), status: l.status })),
     money: { month: MONTHS[p.m], done: m.n, earned: m.sum, debt: list.filter((s) => s.balance < 0).reduce((a, s) => a - s.balance * s.price, 0) },
@@ -140,8 +142,12 @@ async function studentState(env: Env, kids: c.Student[], now: number) {
     // SELECT * also works before payments.kind exists.
     const pays = (await env.DB.prepare('SELECT * FROM payments WHERE student_id = ? ORDER BY ts DESC LIMIT 8').bind(acc.id).all<{ n: number; ts: number; kind?: string | null }>()).results;
     const tutor = await once(tutors, s.tutor_id, () => c.getTutor(env, s.tutor_id));
+    const sched = await c.schedText(env, s.id), flex = !sched && !mate;
+    // A student without a weekly time books lessons: the waiting requests and the rule (minimum notice) come along.
+    const waiting = flex ? await c.bookingsOf(env, s.id, now) : [];
     students.push({
-      id: s.id, name: s.name, icon: s.icon ?? '', icons: ICONS, dur: tutor ? c.durOf(s, tutor) : s.dur, tutor: tutor?.name ?? '', balance: acc.balance, price: acc.price, sched: await c.schedText(env, s.id),
+      id: s.id, name: s.name, icon: s.icon ?? '', icons: ICONS, dur: tutor ? c.durOf(s, tutor) : s.dur, tutor: tutor?.name ?? '', balance: acc.balance, price: acc.price, sched,
+      flex, book: flex && tutor ? { lead: tutor.deadline_h, max: c.BOOK_MAX, waiting: waiting.map((w) => ({ id: w.id, ts: w.ts, when: label(w.ts) })) } : null,
       pair: mate ? { with: c.firstName(mate.name), mode: s.pair_mode ?? 'each' } : null,
       lessons: ls.map((l) => {
         const mv = moves.find((m) => m.lesson_id === l.id || (l.pair && m.pair === l.pair && m.start_ts === l.start_ts));
@@ -258,6 +264,16 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       await env.DB.prepare('UPDATE students SET icon = ? WHERE id = ?').bind(body.icon, s.id).run();
       return json({ ok: true, msg: body.icon ? `Іконку ${body.icon} збережено.` : 'Іконку прибрано.' });
     }
+    // A student without a weekly time: the free hours to book, a booking request, taking a request back.
+    if (a === 'bookslots' || a === 'book') {
+      const s = await c.getStudent(env, int(body.sid));
+      if (!s || !(await c.isContact(env, uid, s.id))) return json({ ok: false, msg: 'Це не твій учень.', slots: [] }, 403);
+      if (a === 'book') { const r = await c.requestBooking(env, s.id, int(body.ts), uid, now); return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') }); }
+      const chk = await c.bookCheck(env, s);
+      if (!chk.ok) return json({ ok: false, msg: chk.msg, slots: [] });
+      return json({ ok: true, rule: c.bookRule(chk.t!), slots: (await c.bookSlots(env, chk.t!, c.durOf(s, chk.t!), now)).map((ts) => ({ ts, when: label(ts) })) });
+    }
+    if (a === 'unbook') { const r = await c.cancelBooking(env, id, uid, now); return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') }); }
     if (a === 'say' && !t && kids.length) {
       const text = String(body.text ?? '').trim().slice(0, 1000);
       if (!text) return json({ ok: false, msg: 'Напиши хоч слово.' });
@@ -282,8 +298,10 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       return json({ ok: true, msg: `${s.pair && s.pair_mode === 'shared' ? 'Рахунок пари' : s.name}: ${n > 0 ? '+' : ''}${n} ур. Тепер ${c.balanceText(upd)}.`, paid: n > 0 });
     }
     if (a === 'add') {
-      const name = String(body.name ?? '').replace(/[,\n<>]/g, ' ').trim().slice(0, 40), slots = readSlots(body.slots), price = int(body.price);
-      if (!name || !slots || !(price >= 0 && price <= 100000)) return json({ ok: false, msg: 'Потрібні ім\'я, хоча б один день із часом і ціна.' });
+      // «Без постійного часу»: no days and hours at all; the student books lessons.
+      const flex = body.flex === true;
+      const name = String(body.name ?? '').replace(/[,\n<>]/g, ' ').trim().slice(0, 40), slots = flex ? [] : readSlots(body.slots), price = int(body.price);
+      if (!name || !slots || !(price >= 0 && price <= 100000)) return json({ ok: false, msg: 'Потрібні ім\'я, хоча б один день із часом (або «Без постійного часу») і ціна.' });
       const dur = body.dur === undefined || body.dur === null ? t.dur : int(body.dur);
       if (!DURS.includes(dur)) return json({ ok: false, msg: bot.durError });
       const icon = body.icon ?? '';
@@ -306,8 +324,9 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       const dur = body.dur === undefined || body.dur === null ? c.durOf(s, t) : int(body.dur), icon = body.icon === undefined ? s.icon ?? '' : body.icon;
       if (!DURS.includes(dur)) return json({ ok: false, msg: bot.durError });
       if (!okIcon(icon)) return json({ ok: false, msg: 'Такої іконки нема. Обери зі списку.' });
-      const slots = body.slots === undefined ? null : readSlots(body.slots);
-      if (body.slots !== undefined && !slots) return json({ ok: false, msg: 'Потрібен хоча б один день із часом.' });
+      const flex = body.flex === true;
+      const slots = flex || body.slots === undefined ? null : readSlots(body.slots);
+      if (!flex && body.slots !== undefined && !slots) return json({ ok: false, msg: 'Потрібен хоча б один день із часом, або увімкни «Без постійного часу».' });
       const bd = body.bday === undefined ? s.bday : readBdayBody(body.bday);
       if (bd === false) return json({ ok: false, msg: 'День народження пиши як 14.03 або 14.03.2012.' });
       // In a pair with one account the price is the pair's and lives on the account holder.
@@ -317,6 +336,11 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
         ...(body.price === undefined ? [] : [env.DB.prepare('UPDATE students SET price = ? WHERE id = ?').bind(price, acc)]),
       ]);
       const cur = (await c.regularOf(env, s.id)).map((r) => `${r.weekday}:${r.time_min}`).join();
+      if (flex && cur) {
+        const r = await bot.makeFlexible(env, t, { ...s, name }, now);
+        if (r.ok && dur !== c.durOf(s, t)) await bot.setStudentDur(env, t, s, dur, now);
+        return json({ ok: r.ok, msg: r.ok ? `Зберіг. ${name} тепер без постійного часу: майбутні уроки за розкладом прибрав, разові й перенесені лишились. Учня попередив.` : `Ім'я, ціну й помітку зберіг, а розклад ні. ${r.msg.replace(/<[^>]+>/g, '')}` });
+      }
       if (slots && slots.map((x) => `${x.day}:${x.time}`).join() !== cur) {
         const r = await bot.reschedule(env, t, { ...s, name }, slots, now, dur);
         return json({ ok: r.ok, msg: r.ok ? 'Зберіг. Новий розклад уже діє, учня попередив.' : `Ім'я, ціну й помітку зберіг, а розклад ні. ${r.msg.replace(/<[^>]+>/g, '')}` });

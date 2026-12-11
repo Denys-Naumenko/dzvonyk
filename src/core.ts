@@ -132,11 +132,16 @@ const withMates = (l: { student_id: number }, rows: { student_id: number; sname:
   return o.length ? ` Урок у парі, з тобою буде ${esc(o.map((x) => firstName(x.sname)).join(', '))}.` : '';
 };
 
-/** "вт 16:00, чт 17:30" from weekly rows already ordered by weekday. */
+/** "вт 16:00, чт 17:30" from weekly rows already ordered by weekday. '' for a student without a weekly time. */
 export const schedOf = (r: { weekday: number; time_min: number }[]) => r.map((x) => `${DAY_SHORT[x.weekday]} ${hm(x.time_min)}`).join(', ');
 export async function schedText(env: Env, studentId: number) {
   return schedOf(await regularOf(env, studentId));
 }
+/** What people read for a student with no weekly rows. Such a student picks a lesson every week (see «Записатись на урок»). */
+export const FLEX = 'без постійного часу';
+/** The weekly hours in words, or «без постійного часу». */
+export const schedOr = (r: { weekday: number; time_min: number }[]) => schedOf(r) || FLEX;
+export async function schedLine(env: Env, studentId: number) { return schedOr(await regularOf(env, studentId)); }
 
 /** Creates the concrete lessons of the next 14 days from the weekly schedule. Safe to repeat. Members of a pair get the pair key.
  *  `fromDay` > 0 only fills the last days of the horizon (the cron does that on most runs). */
@@ -169,7 +174,8 @@ const isOf = (x: BusyRow, e: Except) => {
 /** Busy rows minus everything that belongs to the lesson `e`. */
 export const busyExcept = (busy: BusyRow[], e: Except) => (e ? busy.filter((x) => !isOf(x, e)) : busy);
 
-/** Planned lessons, hours already offered to someone and windows a family took, each with its real length. Nobody else can take these.
+/** Planned lessons, hours already offered to someone, windows a family took and hours a student asked to book, each with its real length.
+ *  Nobody else can take these.
  *  One query. `except` leaves out that lesson, and the other half of it when it is a pair lesson. */
 export async function busyOf(env: Env, tutorId: number, from: number, to: number, except: Except = null): Promise<BusyRow[]> {
   const rows = await all<BusyRow>(env, `SELECT l.start_ts ts, ${LDUR} dur, l.id lid, NULL mlid, l.pair pk, l.start_ts lst FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
@@ -178,7 +184,7 @@ export async function busyOf(env: Env, tutorId: number, from: number, to: number
     SELECT m.new_ts ts, ${LDUR} dur, NULL lid, m.lesson_id mlid, l.pair pk, l.start_ts lst FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
       WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned'
     UNION ALL
-    SELECT ts, dur, NULL lid, NULL mlid, NULL pk, NULL lst FROM offers WHERE tutor_id = ? AND status = 'claimed' AND kind = 'extra' AND ts >= ? AND ts < ?`,
+    SELECT ts, dur, NULL lid, NULL mlid, NULL pk, NULL lst FROM offers WHERE tutor_id = ? AND status = 'claimed' AND kind IN ('extra', 'book') AND ts >= ? AND ts < ?`,
   tutorId, from - MAX_DUR, to, tutorId, tutorId, from - MAX_DUR, to);
   return busyExcept(rows, except);
 }
@@ -207,24 +213,24 @@ async function takenBy(env: Env, tutorId: number, exceptLesson: number) {
     WHERE l.tutor_id = ? AND l.status = 'planned' AND l.id NOT IN (${ex})`, tutorId);
 }
 
-/** Step one of picking a new time: the days that still have free hours. */
-export function dayButtons(lessonId: number, slots: number[]) {
+/** Step one of picking a new time: the days that still have free hours. `pre` is the callback of a day ('dd' for a move, 'bd' for a booking). */
+export function dayButtons(lessonId: number, slots: number[], pre = 'dd') {
   const days: number[] = [];
   for (const ts of slots) { const d = dayStart(ts); if (!days.includes(d)) days.push(d); }
   const rows: ReturnType<typeof b>[][] = [];
   days.slice(0, 10).forEach((d, i) => {
     if (i % 2 === 0) rows.push([]);
-    rows[rows.length - 1].push(b(label(d).slice(0, 8), `dd:${lessonId}:${d / 60000}`));
+    rows[rows.length - 1].push(b(label(d).slice(0, 8), `${pre}:${lessonId}:${d / 60000}`));
   });
   return kb(rows);
 }
 
-/** Step two: the free hours of one day. */
-export function slotButtons(lessonId: number, slots: number[]) {
+/** Step two: the free hours of one day. `pre`: 'ms' for a move, 'bs' for a booking. */
+export function slotButtons(lessonId: number, slots: number[], pre = 'ms') {
   const rows: ReturnType<typeof b>[][] = [];
   slots.slice(0, 24).forEach((ts, i) => {
     if (i % 3 === 0) rows.push([]);
-    rows[rows.length - 1].push(b(hm(minutesOf(ts)), `ms:${lessonId}:${ts / 60000}`));
+    rows[rows.length - 1].push(b(hm(minutesOf(ts)), `${pre}:${lessonId}:${ts / 60000}`));
   });
   return kb(rows);
 }
@@ -232,8 +238,10 @@ export function slotButtons(lessonId: number, slots: number[]) {
 /** The tutor will be away on the day that starts at `ds`: nobody is charged, everyone gets to pick another time.
  *  A pair lesson is moved by the tutor, never by one family alone. */
 export async function markAbsent(env: Env, t: Tutor, ds: number, now: number): Promise<string> {
+  // The day is remembered too, so students without a weekly time cannot book it; their open requests for that day are closed.
+  const closed = await markAway(env, t, ds, now);
   const ls = await lessonsOfTutor(env, t.id, Math.max(ds, now), dayStart(ds, 1));
-  if (!ls.length) return 'На цей день уроків уже нема.';
+  if (!ls.length) return `На цей день уроків уже нема. Записав, що тебе не буде: учні без постійного часу не зможуть обрати цей день.${closed ? ` Запити на урок цього дня (${closed}) закрив, учням написав.` : ''}`;
   await run(env, `UPDATE lessons SET absent = 1 WHERE tutor_id = ? AND id IN (${ls.map((l) => l.id).join(',')})`, t.id);
   // Everything is loaded once: the busy hours of the next 10 days and every family of that day.
   const busy = await busyOf(env, t.id, dayStart(now, 0), dayStart(now, 10));
@@ -259,6 +267,7 @@ export async function markAbsent(env: Env, t: Tutor, ds: number, now: number): P
     reached.length ? `Написав: ${reached.join(', ')}. Кожен обере новий час, а ти підтвердиш.` : '',
     missed.length ? `Не підключені до бота, попередь сам: ${missed.join(', ')}.` : '',
     pairs.length ? `Уроки в парі (${pairs.join('; ')}) переносиш ти: тисни на урок у «Тиждень» або напиши «перенеси Марка на ...». Сім'ї я попередив.` : '',
+    closed ? `Запити на урок цього дня від учнів без постійного часу (${closed}) закрив, їм написав.` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -590,11 +599,14 @@ export async function cron(env: Env, now: number) {
     await materialize(env, now, undefined, first.meta.changes ? 0 : 12);
   });
   await step('moves', () => expireMoves(env, now, budget));
+  await step('bookings', () => expireBookings(env, now, budget));
   await step('cleanup', () => env.DB.batch([
     // A window that is not taken goes away when its time comes.
     env.DB.prepare("UPDATE offers SET status = 'closed' WHERE status IN ('open', 'claimed') AND ts < ?").bind(now),
     // Double-tap guards are needed for a few seconds; two days is plenty.
     env.DB.prepare("DELETE FROM kv WHERE k LIKE 'tap:%' AND CAST(v AS INTEGER) < ?").bind(now - 48 * H),
+    // Days the tutor said «мене не буде» are kept until they are over.
+    env.DB.prepare("DELETE FROM kv WHERE k LIKE 'away:%' AND CAST(v AS INTEGER) < ?").bind(now - 48 * H),
   ]));
   await step('finish', () => finishLessons(env, now));
   await step('remind', () => remindAll(env, now, budget));
@@ -806,7 +818,7 @@ export async function exportCsv(env: Env, t: Tutor, now: number) {
   const pairOf = (s: Student) => (s.pair && byId.get(s.pair) ? `${byId.get(s.pair)!.name}, ${MODE_TEXT[s.pair_mode ?? 'each'] ?? ''}` : '');
   const students = toCsv([
     ["Ім'я", 'Розклад', 'Ціна, грн', 'Тривалість, хв', 'Баланс, уроків', 'Помітка', 'Пара', 'День народження'],
-    ...st.map((s) => [s.name, reg.filter((r) => r.student_id === s.id).map((r) => `${days[r.weekday]} ${hm(r.time_min)}`).join(', '), s.price, durOf(s, t), s.balance, s.note ?? '', pairOf(s), bdayText(s.bday)]),
+    ...st.map((s) => [s.name, reg.filter((r) => r.student_id === s.id).map((r) => `${days[r.weekday]} ${hm(r.time_min)}`).join(', ') || FLEX, s.price, durOf(s, t), s.balance, s.note ?? '', pairOf(s), bdayText(s.bday)]),
   ]);
   const ls = await all<Lesson>(env, `${LESSON} WHERE l.tutor_id = ? AND l.start_ts >= ? AND l.start_ts <= ? ORDER BY l.start_ts, l.student_id`, t.id, dayStart(now, -90), now);
   const mate = (l: Lesson) => (l.pair ? ls.filter((x) => x.pair === l.pair && x.start_ts === l.start_ts && x.id !== l.id).map((x) => x.sname).join(', ') : '');
@@ -819,8 +831,9 @@ export async function exportCsv(env: Env, t: Tutor, now: number) {
 
 // ---------- One-off lessons ----------
 
-/** One extra lesson at `ts` for this student, or for both members of their pair when `both`. Checks the time is free. */
-export async function addExtra(env: Env, t: Tutor, s: Student, ts: number, both: boolean, now: number): Promise<Result> {
+/** One extra lesson at `ts` for this student, or for both members of their pair when `both`. Checks the time is free.
+ *  `how` = 'book': the lesson a student without a weekly time asked for, confirmed by the tutor. */
+export async function addExtra(env: Env, t: Tutor, s: Student, ts: number, both: boolean, now: number, how: 'tutor' | 'book' = 'tutor'): Promise<Result> {
   const dur = durOf(s, t);
   const busy = await busyOf(env, t.id, ts - 4 * H, ts + 4 * H);
   if (busy.some((x) => overlaps(x.ts, x.dur, ts, dur))) return { ok: false, msg: `На ${label(ts)} уже зайнято. Обери інший час.` };
@@ -838,6 +851,10 @@ export async function addExtra(env: Env, t: Tutor, s: Student, ts: number, both:
       return { ok: false, msg: 'Не вдалося додати цей урок. Спробуй інший час.' };
     }
     made.push(r.meta.last_row_id);
+  }
+  if (how !== 'tutor') {
+    await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: записав тебе на урок <b>${label(ts)}</b>, репетитор підтвердив. Нагадаю за день і за годину. Перенести чи скасувати можна, як і будь-який урок.`);
+    return { ok: true, ts, msg: `Записав: ${esc(s.name)}, <b>${label(ts)}</b>. Це разовий урок: нагадування, «Буду», перенос і оплата як завжди.` };
   }
   for (const x of who) await notifyStudent(env, x.id, `<b>${esc(x.name)}</b>: додатковий урок <b>${label(ts)}</b>.${withMates({ student_id: x.id }, who.map((y) => ({ student_id: y.id, sname: y.name })))}`);
   return { ok: true, ts, msg: `Додав разовий урок: ${esc(who.map((x) => x.name).join(' і '))}, <b>${label(ts)}</b>. Постійний розклад не змінився.` };
@@ -916,8 +933,9 @@ export async function claimOffer(env: Env, offerId: number, sid: number, kind: '
 /** The tutor answers a claim for an extra lesson. A «ні» opens the window again for the others. */
 export async function confirmOffer(env: Env, offerId: number, yes: boolean, tutorId: number, now: number): Promise<Result> {
   const o = await one<Offer>(env, 'SELECT * FROM offers WHERE id = ? AND tutor_id = ?', offerId, tutorId);
-  if (!o || o.status !== 'claimed' || o.kind !== 'extra' || !o.sid) return { ok: false, msg: 'Цей запит уже закрито.' };
+  if (!o || o.status !== 'claimed' || (o.kind !== 'extra' && o.kind !== 'book') || !o.sid) return { ok: false, msg: 'Цей запит уже закрито.' };
   const s = await getStudent(env, o.sid), t = (await getTutor(env, tutorId))!;
+  if (o.kind === 'book') return answerBooking(env, o, s, t, yes, now);
   if (!yes || !s || o.ts <= now) {
     await run(env, "UPDATE offers SET status = CASE WHEN ts > ? THEN 'open' ELSE 'closed' END, sid = NULL, kind = NULL, dur = NULL WHERE id = ? AND status = 'claimed'", now, o.id);
     if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор не підтвердив додатковий урок ${whenAt(o.ts)}.`);
@@ -936,4 +954,132 @@ export async function withdrawOffer(env: Env, offerId: number, tutorId: number):
   if (upd.meta.changes) return { ok: true, msg: 'Вікно забрав. Хто натисне тепер, побачить, що воно неактуальне.' };
   const o = await one<Offer>(env, 'SELECT * FROM offers WHERE id = ? AND tutor_id = ?', offerId, tutorId);
   return { ok: false, msg: o?.status === 'claimed' ? 'Вікно вже взяли. Підтвердь або відхили запит.' : 'Це вікно вже закрито.' };
+}
+
+// ---------- Students without a weekly time: they book a lesson themselves ----------
+// A booking request is a row in `offers` with kind 'book' and status 'claimed': the hour is held (busyOf counts it) until the tutor
+// answers with «Так» or «Ні» (the same wy:/wn: buttons as a window claim). «Так» makes it a one-off lesson (extra = 1), so reminders,
+// «Буду», moves, cancelling and charging work as for any lesson. Status 'taken' after a yes, 'closed' after a no, a cancel or expiry.
+
+/** Booking requests one student may have waiting at once. */
+export const BOOK_MAX = 3;
+/** «Мене не буде» for a day, remembered in kv as 'away:<tutor>:<minute of the day start>', and open booking requests of that day closed. */
+async function markAway(env: Env, t: Tutor, ds: number, now: number): Promise<number> {
+  await run(env, 'INSERT OR REPLACE INTO kv(k, v) VALUES(?, ?)', `away:${t.id}:${ds / 60000}`, String(ds));
+  const gone = await all<{ sid: number; ts: number }>(env, "UPDATE offers SET status = 'closed' WHERE tutor_id = ? AND kind = 'book' AND status = 'claimed' AND ts >= ? AND ts < ? AND ts > ? RETURNING sid, ts",
+    t.id, ds, dayStart(ds, 1), now);
+  if (!gone.length) return 0;
+  const contacts = await contactsOf(env, gone.map((g) => g.sid));
+  const names = await all<{ id: number; name: string }>(env, `SELECT id, name FROM students WHERE id IN (${[...new Set(gone.map((g) => g.sid))].join(',')})`);
+  for (const g of gone)
+    await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: репетитора не буде ${label(g.ts).slice(0, 8)}, тому запит на урок ${label(g.ts)} закрито. Обери інший час.`, bookKb(g.sid));
+  return gone.length;
+}
+/** Kyiv day starts the tutor will be away: days said with «мене не буде» and days that have lessons marked so. One query. */
+export async function awayDays(env: Env, tutorId: number, now: number): Promise<Set<number>> {
+  const rows = await all<{ ts: number }>(env, `SELECT CAST(v AS INTEGER) ts FROM kv WHERE k >= ? AND k < ?
+    UNION ALL SELECT start_ts ts FROM lessons WHERE tutor_id = ? AND status = 'planned' AND absent = 1 AND start_ts > ?`, `away:${tutorId}:`, `away:${tutorId};`, tutorId, now);
+  return new Set(rows.map((r) => dayStart(r.ts, 0)));
+}
+
+/** The button under every message that invites a student to book. */
+export const bookKb = (sid: number) => kb([[b('Обрати час уроку', `bk:${sid}`)]]);
+
+/** Free start times a student without a weekly time may book: the tutor's free hours for this lesson length (lessons, pending moves,
+ *  held windows and bookings, per-weekday hours, days off and days away all counted), not earlier than deadline_h hours from now and
+ *  inside the 14-day horizon. Two queries. */
+export async function bookSlots(env: Env, t: Tutor, dur: number, now: number): Promise<number[]> {
+  const busy = await busyOf(env, t.id, dayStart(now, 0), dayStart(now, 14));
+  const away = await awayDays(env, t.id, now), lead = now + t.deadline_h * H;
+  return freeFrom(t, now, busy, 14, null, 0, dur).filter((ts) => ts >= lead && !away.has(dayStart(ts, 0)));
+}
+
+/** Can this student book at all? Only a student without a weekly time and outside a pair. */
+export async function bookCheck(env: Env, s: Student): Promise<{ ok: boolean; msg: string; t?: Tutor }> {
+  if (s.pair) return { ok: false, msg: 'Урок у парі призначає репетитор. Напиши йому сюди, я передам.' };
+  if ((await regularOf(env, s.id)).length) return { ok: false, msg: 'У тебе постійний розклад, тож урок сам не обираєш. Щоб перенести урок, натисни «Перенести». Додатковий урок узгодь із репетитором.' };
+  const t = await getTutor(env, s.tutor_id);
+  return t ? { ok: true, msg: '', t } : { ok: false, msg: 'Репетитора не знайшов.' };
+}
+/** The rule a student reads before picking. */
+export const bookRule = (t: Tutor) => `Обрати урок можна щонайменше за ${t.deadline_h} год до початку і не далі ніж на 14 днів уперед. Урок з'явиться, коли репетитор підтвердить.`;
+
+/** Waiting booking requests of a student. */
+export const bookingsOf = (env: Env, sid: number, now: number) =>
+  all<{ id: number; ts: number; dur: number }>(env, "SELECT id, ts, dur FROM offers WHERE sid = ? AND kind = 'book' AND status = 'claimed' AND ts > ? ORDER BY ts", sid, now);
+
+/** A student (or a parent) asks for a lesson at `ts`. The hour is held at once until the tutor confirms. Two students asking for the same hour: the second one is refused, even when both tap at the same moment,
+ *  because the insert itself checks that nothing overlaps. A double tap answers «already sent». */
+export async function requestBooking(env: Env, sid: number, ts: number, actor: number, now: number): Promise<Result> {
+  const s = await getStudent(env, sid);
+  if (!s || !(await isContact(env, actor, sid))) return { ok: false, msg: 'Це не твій учень.' };
+  const chk = await bookCheck(env, s);
+  if (!chk.ok) return chk;
+  const t = chk.t!, dur = durOf(s, t);
+  // The same request again (a double tap) is not a new one.
+  const mine = () => one<{ id: number }>(env, `SELECT id FROM offers WHERE sid = ? AND kind = 'book' AND ts = ? AND (status = 'claimed'
+    OR (status = 'taken' AND EXISTS (SELECT 1 FROM lessons l WHERE l.student_id = offers.sid AND l.start_ts = offers.ts AND l.status = 'planned')))`, sid, ts);
+  if (await mine()) return { ok: true, msg: `Запит на ${label(ts)} уже надіслано.` };
+  if (!Number.isInteger(ts) || ts <= now) return { ok: false, msg: 'Цей час уже минув. Обери інший.' };
+  if (ts < now + t.deadline_h * H) return { ok: false, msg: `Урок можна обрати щонайменше за ${t.deadline_h} год до початку. Обери пізніший час.` };
+  if (ts >= dayStart(now, 14)) return { ok: false, msg: 'Записатись можна лише на найближчі 14 днів.' };
+  const waiting = await bookingsOf(env, sid, now);
+  if (waiting.length >= BOOK_MAX) return { ok: false, msg: `У тебе вже ${BOOK_MAX} запити чекають на відповідь репетитора. Дочекайся відповіді або скасуй один із них.` };
+  if (!(await bookSlots(env, t, dur, now)).includes(ts)) return { ok: false, msg: 'Цей час уже зайнятий: хтось записався раніше або репетитор зайнятий. Обери інший.' };
+  const end = ts + dur * 60000;
+  // One statement: nothing overlaps, and the student has fewer than BOOK_MAX waiting. A second request for the same hour fails here.
+  const ins = await run(env, `INSERT INTO offers(tutor_id, ts, gap, status, sid, kind, dur, created) SELECT ?, ?, ?, 'claimed', ?, 'book', ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM offers o WHERE o.tutor_id = ? AND o.status = 'claimed' AND o.kind IN ('extra', 'book') AND o.ts < ? AND o.ts + o.dur * 60000 > ?)
+      AND NOT EXISTS (SELECT 1 FROM lessons l JOIN students s2 ON s2.id = l.student_id JOIN tutors t2 ON t2.id = l.tutor_id
+        WHERE l.tutor_id = ? AND l.status = 'planned' AND l.start_ts < ? AND l.start_ts + COALESCE(l.dur, s2.dur, t2.dur) * 60000 > ?)
+      AND (SELECT COUNT(*) FROM offers WHERE sid = ? AND kind = 'book' AND status = 'claimed' AND ts > ?) < ?`,
+  t.id, ts, dur, sid, dur, now, t.id, end, ts, t.id, end, ts, sid, now, BOOK_MAX);
+  if (!ins.meta.changes) {
+    if (await mine()) return { ok: true, msg: `Запит на ${label(ts)} уже надіслано.` };
+    return { ok: false, msg: 'Цей час щойно зайняли. Обери інший.' };
+  }
+  const id = ins.meta.last_row_id;
+  await sendCat(env, t.id, 'kytsia', `<b>${esc(s.name)}</b> хоче урок <b>${whenAt(ts)}</b> (${dur} хв). Учень без постійного часу, обрав сам. Записати?`, kb([[b('Так', `wy:${id}`), b('Ні', `wn:${id}`)]]));
+  return { ok: true, msg: `Запит на урок <b>${label(ts)}</b> надіслано. Тримаю цей час за тобою, поки репетитор не відповість. Напишу, щойно він підтвердить.` };
+}
+
+/** «Так» or «Ні» on a booking request. A yes makes it a one-off lesson; a no frees the hour. Once only. */
+async function answerBooking(env: Env, o: Offer, s: Student | null, t: Tutor, yes: boolean, now: number): Promise<Result> {
+  if (!yes || !s || o.ts <= now) {
+    const upd = await run(env, "UPDATE offers SET status = 'closed' WHERE id = ? AND status = 'claimed'", o.id);
+    if (!upd.meta.changes) return { ok: false, msg: 'Цей запит уже закрито.' };
+    if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор не підтвердив урок ${label(o.ts)}. Обери, будь ласка, інший час.`, bookKb(s.id));
+    return { ok: true, msg: o.ts <= now ? 'Цей час уже минув, запит закрито.' : `Відхилив. Час звільнився, ${esc(s?.name ?? 'учень')} обере інший.` };
+  }
+  const upd = await run(env, "UPDATE offers SET status = 'taken' WHERE id = ? AND status = 'claimed'", o.id);
+  if (!upd.meta.changes) return { ok: false, msg: 'Цей запит уже закрито.' };
+  const r = await addExtra(env, t, s, o.ts, false, now, 'book');
+  if (!r.ok) {
+    await run(env, "UPDATE offers SET status = 'closed' WHERE id = ?", o.id);
+    await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: урок ${label(o.ts)} не вдалося записати, цей час уже зайнятий. Обери інший.`, bookKb(s.id));
+  }
+  return r;
+}
+
+/** The student takes back a waiting request. */
+export async function cancelBooking(env: Env, offerId: number, actor: number, now: number): Promise<Result> {
+  const o = await one<Offer>(env, "SELECT * FROM offers WHERE id = ? AND kind = 'book'", offerId);
+  if (!o || !o.sid || !(await isContact(env, actor, o.sid))) return { ok: false, msg: 'Це не твій запит.' };
+  const upd = await run(env, "UPDATE offers SET status = 'closed' WHERE id = ? AND status = 'claimed' AND ts > ?", o.id, now);
+  if (!upd.meta.changes) return { ok: false, msg: 'Цей запит уже закрито.' };
+  const s = await getStudent(env, o.sid);
+  await send(env, o.tutor_id, `<b>${esc(s?.name ?? '')}</b> скасував запит на урок ${label(o.ts)}. Час знову вільний.`);
+  return { ok: true, msg: `Запит на ${label(o.ts)} скасовано.` };
+}
+
+/** Booking requests nobody answered before their hour are closed, and the family is told. */
+async function expireBookings(env: Env, now: number, budget: Budget) {
+  const gone = await all<{ sid: number; ts: number }>(env, "UPDATE offers SET status = 'closed' WHERE kind = 'book' AND status = 'claimed' AND ts < ? RETURNING sid, ts", now);
+  if (!gone.length) return;
+  const contacts = await contactsOf(env, gone.map((g) => g.sid));
+  const names = await all<{ id: number; name: string }>(env, `SELECT id, name FROM students WHERE id IN (${[...new Set(gone.map((g) => g.sid))].join(',')})`);
+  for (const g of gone) {
+    if (budget.left < (contacts.get(g.sid)?.length ?? 0)) continue;
+    budget.left -= await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: запит на урок ${label(g.ts)} закрито, репетитор не встиг відповісти. Обери інший час.`, bookKb(g.sid));
+  }
 }

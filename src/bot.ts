@@ -1,6 +1,6 @@
 // The chat side: what the tutor and the students type and tap.
 import * as c from './core';
-import { bdayText, checkHours, DURS, firstOverlap, ImportItem, isBday, matchNames, okIcon, overlaps, pairNames, parseAbsent, parseAdjust, parseBirthday, parseDuration, parseExtra, parseImportPrices, parseMove, parseNote, parsePair, parsePaid, parsePrice, parseReschedule, parseStudent, parseTimetable, parseUnpair, parseWindow, plural, Slot, Timetable } from './logic';
+import { bdayText, checkHours, DURS, firstOverlap, ImportItem, isBday, matchNames, okIcon, overlaps, pairNames, parseAbsent, parseAdjust, parseBirthday, parseDuration, parseExtra, parseFlex, parseImportPrices, parseMove, parseNote, parsePair, parsePaid, parsePrice, parseReschedule, parseStudent, parseTimetable, parseUnpair, parseWindow, plural, Slot, Timetable } from './logic';
 import { atDay, DAY_SHORT, dayStart, hm, label, minutesOf, nextWeekday, parts } from './time';
 import { b, botUsername, Btn, Cat, Env, esc, kb, send, sendCat, sendDocument, tg } from './tg';
 
@@ -23,6 +23,8 @@ const HELP = `<b>Як працює Дзвоник</b>
 <code>Оля, вт 16:00 чт 17:30, 500</code>
 Якщо урок цього учня довший чи коротший за звичайний, додай тривалість:
 <code>Марк, вт чт 16:00, 450, 90 хв</code>
+Учень без постійного часу (щотижня домовляєтесь заново): лише ім'я і ціна:
+<code>Марк, 450</code>
 Кількох одразу: кожен учень з нового рядка в одному повідомленні.
 Або встав увесь розклад з нотаток як є, наприклад:
 <code>Пн: 9:00 Марк, 10:30 Оля (500)
@@ -54,6 +56,8 @@ const HELP = `<b>Як працює Дзвоник</b>
 <code>Марк тепер вт 17:00 чт 18:00</code>
 Разовий додатковий урок:
 <code>додай Марку урок у суботу о 12</code>
+Учень без постійного часу сам обирає урок: тисне «Обрати час уроку» в чаті чи на екрані «Дзвоник» і бачить лише твої вільні години, не раніше ніж за стільки годин, скільки ти дозволяєш для переносу, і не далі ніж на 14 днів. Ти відповідаєш «Так» або «Ні», а поки не відповіси, цей час тримається за ним. Після «Так» це звичайний урок: нагадування, «Буду», перенос, оплата.
+Зробити учня таким: <code>Марк без розкладу</code> (уроки за розкладом попереду зникнуть, разові й перенесені лишаться). Повернути постійний час: <code>Марк тепер вт 16:00</code>
 Вільне вікно: коли урок скасовано, я запропоную розіслати цей час іншим. Або сам:
 <code>вікно ср 17:00</code>
 Обираєш, кому надіслати: всім підключеним чи окремим учням. Хто перший натисне «Беру додатковий» чи «Перенести мій урок сюди», того й вікно, а ти підтверджуєш одним натиском. Решта бачить «вже зайнято».
@@ -79,7 +83,7 @@ const HELP = `<b>Як працює Дзвоник</b>
 <b>5. Кнопки</b>
 «Сьогодні»: уроки на сьогодні.
 «Тиждень»: графік на сім днів уперед.
-«Учні»: список, оплата, посилання, помітка, прибрати учня. Кнопки оплати в картці записують один раз, щоб подвійний натиск не записав двічі. Для ще однієї оплати відкрий учня знову.
+«Учні»: список, оплата, посилання, помітка, прибрати учня. 🔀 означає учня без постійного часу. Кнопки оплати в картці записують один раз, щоб подвійний натиск не записав двічі. Для ще однієї оплати відкрий учня знову.
 Помітка: коротка примітка про учня, яку бачиш лише ти. Кнопка «Помітка» в картці учня (після неї чекаю текст 10 хвилин) або <code>Марк помітка: 7 клас, НМТ</code>
 Двоє з однаковим іменем: додай прізвище чи літеру, <code>Марія К, вт 16:00, 450</code>, і пиши команди так само: <code>Марія К заплатила 4</code>. Якщо ім'я підходить кільком учням, я спитаю, кого ти маєш на увазі.
 Іконка: учень сам обирає собі значок на екрані «Дзвоник», або ти ставиш його в картці учня там само. Вона стоїть перед ім'ям у списках.
@@ -102,7 +106,10 @@ const STUDENT_HELP = `<b>Як це працює</b>
 Новий час обираєш із вільних годин репетитора. Урок переїде, коли репетитор підтвердить.
 Там же видно, скільки уроків оплачено, і можна обрати собі іконку.
 Якщо урок у парі, перенести чи скасувати його сам не можна. Натисни «Не зможу», і репетитор вирішить: провести урок без тебе чи перенести обох.
-Коли в репетитора звільняється час, я можу написати тобі «Звільнилось місце». Хто перший натисне, той і бере.`;
+Коли в репетитора звільняється час, я можу написати тобі «Звільнилось місце». Хто перший натисне, той і бере.
+
+<b>Без постійного часу</b>
+Якщо ви щотижня домовляєтесь заново, урок обираєш сам: кнопка «Обрати час уроку», команда /book або синя кнопка «Дзвоник». Спершу день, потім година, лише з вільних годин репетитора. Обрати можна не пізніше ніж за кілька годин до уроку (скільки саме, побачиш поруч) і не далі ніж на 14 днів. Поки репетитор не відповів, цей час тримається за тобою. Чекати відповіді можуть до 3 запитів одразу.`;
 
 const kidOnly = async (env: Env, t: c.Tutor | null, kids: c.Student[]) => !!t && kids.length > 0 && !(await c.studentsOf(env, t.id)).length;
 const greet = (env: Env, uid: number) => sendCat(env, uid, 'kadet', `Привіт! Я <b>Дзвоник</b>. Тримаю розклад уроків замість тебе: нагадую учням, домовляюсь про переноси і рахую оплату.\n\nПочни з першого учня. Напиши ім'я, дні, час і ціну уроку:\n<code>Марк, вт чт 16:00, 450</code>\n\nМаєш розклад у нотатках? Встав його цілим повідомленням, я розберу.\n\nЯк усе працює, розкаже кнопка «Допомога».`, MENU);
@@ -113,7 +120,7 @@ const isCommand = (text: string) => {
   if (text.startsWith('/') || MENU.keyboard.flat().some((k) => k.text === text)) return true;
   const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
   return lines.some((l) => parseStudent(l)) || (lines.length > 1 && !!parseTimetable(text)) || /^(вільне\s+)?вікно(\s|$)/i.test(text)
-    || [parsePair, parseUnpair, parseBirthday, parseReschedule, parseExtra, parseMove, parseAbsent, parsePaid, parseAdjust, parseNote, parseDuration, parsePrice].some((f) => f(text));
+    || [parsePair, parseUnpair, parseBirthday, parseReschedule, parseFlex, parseExtra, parseMove, parseAbsent, parsePaid, parseAdjust, parseNote, parseDuration, parsePrice].some((f) => f(text));
 };
 /** How long «Помітка» waits for the note. */
 const NOTE_TTL = 10 * 60000;
@@ -202,6 +209,7 @@ export async function handleUpdate(env: Env, u: any) {
   if (!t) {
     if (!kids.length) return send(env, uid, 'Натисни /start, щоб почати. Якщо ти учень, відкрий посилання від репетитора.');
     if (text === '/help') return send(env, uid, STUDENT_HELP);
+    if (text === '/book' || /^(записатис|обрати час)/i.test(text)) return bookStart(env, uid, kids, now);
     // A tutor keyboard left from a «Я репетитор» tap: its buttons are not messages for the tutor.
     if (MENU.keyboard.flat().some((k) => k.text === text)) return studentHome(env, uid, now, true);
     if (!text.startsWith('/')) {
@@ -218,6 +226,7 @@ export async function handleUpdate(env: Env, u: any) {
   if (text === 'Гроші') return money(env, t, now);
   if (text === 'Налаштування') return settings(env, t);
   if (text === '/help' || text === 'Допомога') return send(env, uid, HELP, MENU);
+  if (text === '/book') return send(env, uid, '/book для учнів без постійного часу: так вони самі обирають урок із твоїх вільних годин. Ти додаєш урок так: <code>додай Марку урок у суботу о 12</code>', MENU);
   if (text === 'Експорт' || text === '/export') {
     const e = await c.exportCsv(env, t, now);
     // The BOM makes Excel read the file as UTF-8, so Cyrillic names are not garbled.
@@ -300,6 +309,13 @@ export async function handleUpdate(env: Env, u: any) {
     return send(env, uid, (await reschedule(env, t, s, rs.slots, now)).msg);
   }
 
+  const fx = parseFlex(text);
+  if (fx) {
+    const s = await find(fx);
+    if (!s) return;
+    return send(env, uid, (await makeFlexible(env, t, s, now)).msg);
+  }
+
   const ex = parseExtra(text);
   if (ex) {
     const s = await find(ex.name);
@@ -340,7 +356,7 @@ export async function handleUpdate(env: Env, u: any) {
   if (absent) {
     const ds = absent.offset !== undefined ? dayStart(now, absent.offset) : dayStart(nextWeekday(now, absent.wd!, 23 * 60 + 59), 0);
     const ls = await c.lessonsOfTutor(env, t.id, Math.max(ds, now), dayStart(ds, 1));
-    if (!ls.length) return send(env, uid, `На ${label(ds).slice(0, 8)} уроків нема.`);
+    if (!ls.length) return send(env, uid, `На ${label(ds).slice(0, 8)} уроків нема. ${(await c.markAbsent(env, t, ds, now)).replace(/^На цей день уроків уже нема\. /, '')}`);
     return send(env, uid, `<b>${label(ds).slice(0, 8)}</b>, уроки:\n${ls.map((l) => `${hm(minutesOf(l.start_ts))} ${esc(l.sname)}`).join('\n')}\n\nНаписати учням, що тебе не буде? Ці уроки не підуть в оплату, кожен обере собі новий час.`,
       kb([[b('Так, написати', `ab:${ds / 60000}`), b('Ні', 'no')]]));
   }
@@ -409,7 +425,7 @@ export async function handleUpdate(env: Env, u: any) {
       kb([[b('Пара: кожен за себе', 'pa:e')], [b('Пара: один рахунок', 'pa:s')], [b(`Ні, це один учень «${st.name}»`.slice(0, 60), 'pa:1')], [b('Скасувати', 'no')]]));
   }
   if (st) return addStudent(env, t, st, now);
-  if (text.includes(',')) return send(env, uid, 'Схоже, ти додаєш учня, але я не розібрав рядок. Потрібні три частини через кому: ім\'я, дні з часом, ціна. Тривалість можна дописати четвертою.\n<code>Марк, вт чт 16:00, 450</code>\n<code>Оля, вт 16:00 чт 17:30, 500</code>\n<code>Ліза, пт 15:00, 600, 90 хв</code>\nДні пиши скорочено (пн вт ср чт пт сб нд), час як 16:00.', MENU);
+  if (text.includes(',')) return send(env, uid, 'Схоже, ти додаєш учня, але я не розібрав рядок. Потрібні три частини через кому: ім\'я, дні з часом, ціна. Тривалість можна дописати четвертою.\n<code>Марк, вт чт 16:00, 450</code>\n<code>Оля, вт 16:00 чт 17:30, 500</code>\n<code>Ліза, пт 15:00, 600, 90 хв</code>\nДні пиши скорочено (пн вт ср чт пт сб нд), час як 16:00.\nУчень без постійного часу, лише ім\'я і ціна: <code>Марк, 450</code>', MENU);
   return send(env, uid, 'Не зрозумів. Ось приклади:\n<code>Марк, вт чт 16:00, 450</code>\n<code>перенеси Марка на четвер о 17</code>\n<code>Марк заплатив 8</code>\n<code>завтра мене не буде</code>\nПовна інструкція: кнопка «Допомога».', MENU);
 }
 
@@ -479,8 +495,9 @@ class Adder {
     for (const x of st.slots) this.stmts.push(P('INSERT INTO regular(student_id, weekday, time_min) SELECT id, ?, ? FROM students WHERE code = ?', x.day, x.time, code));
     this.ctx.names.push({ id: sid, name: st.name });
     for (const x of st.slots) this.ctx.reg.push({ sid, name: st.name, weekday: x.day, time_min: x.time, dur });
-    const sched = c.schedOf([...st.slots].sort((a, b) => a.day - b.day || a.time - b.time).map((x) => ({ weekday: x.day, time_min: x.time })));
-    return { code, msg: `Додав: <b>${esc(st.name)}</b>, ${sched}, ${st.price} грн за урок${dur !== this.t.dur ? `, ${dur} хв` : ''}.\n${linkText(this.bot, code)}` };
+    const sched = c.schedOr([...st.slots].sort((a, b) => a.day - b.day || a.time - b.time).map((x) => ({ weekday: x.day, time_min: x.time })));
+    const flex = st.slots.length ? '' : '\nУрок щотижня обиратиме сам із твоїх вільних годин, ти підтверджуєш. Разовий урок можеш додати й сам: <code>додай ' + esc(c.firstName(st.name)) + 'у урок у суботу о 12</code>';
+    return { code, msg: `Додав: <b>${esc(st.name)}</b>, ${sched}, ${st.price} грн за урок${dur !== this.t.dur ? `, ${dur} хв` : ''}.${flex}\n${linkText(this.bot, code)}` };
   }
   /** One student. */
   one(st: NewStudent): { ok: boolean; msg: string; code?: string } {
@@ -545,8 +562,34 @@ async function joinStudent(env: Env, uid: number, code: string, now: number) {
   // Someone who tapped «Я репетитор» first but has no students of their own gets rid of the tutor keyboard.
   const me = await c.getTutor(env, uid);
   const drop = me && !(await c.studentsOf(env, uid)).length ? { remove_keyboard: true } : undefined;
-  await send(env, uid, `Привіт! Тут розклад уроків: <b>${esc(s.name)}</b>, ${await c.schedText(env, s.id)}.${mate ? ` Уроки в парі, з тобою буде ${esc(c.firstName(mate.name))}.` : ''}\n\nЯ нагадаю за день і за годину до уроку. ${mate ? 'Якщо не зможеш прийти, натисни «Не зможу», репетитор вирішить.' : 'Перенести чи скасувати урок можна кнопками під повідомленням або синьою кнопкою «Дзвоник» зліва внизу.'} Якщо щось напишеш сюди (текст, голосове, фото), я передам репетитору.`, drop);
+  const sched = await c.schedText(env, s.id), flex = !sched && !mate;
+  await send(env, uid, `Привіт! Тут розклад уроків: <b>${esc(s.name)}</b>, ${sched || c.FLEX}.${mate ? ` Уроки в парі, з тобою буде ${esc(c.firstName(mate.name))}.` : ''}${flex ? ' Урок на кожен тиждень обираєш сам із вільних годин репетитора: кнопка «Обрати час уроку» нижче або /book.' : ''}\n\nЯ нагадаю за день і за годину до уроку. ${mate ? 'Якщо не зможеш прийти, натисни «Не зможу», репетитор вирішить.' : 'Перенести чи скасувати урок можна кнопками під повідомленням або синьою кнопкою «Дзвоник» зліва внизу.'} Якщо щось напишеш сюди (текст, голосове, фото), я передам репетитору.`, drop ?? (flex ? c.bookKb(s.id) : undefined));
   return studentHome(env, uid, now);
+}
+
+/** «Обрати час уроку»: the days (or, with `ds`, the hours of one day) a student without a weekly time can book. `ok` false: `text` says why. */
+async function bookView(env: Env, s: c.Student, now: number, ds = 0): Promise<{ ok: boolean; text: string; markup?: unknown }> {
+  const chk = await c.bookCheck(env, s);
+  if (!chk.ok) return { ok: false, text: chk.msg };
+  const t = chk.t!, dur = c.durOf(s, t);
+  const waiting = await c.bookingsOf(env, s.id, now);
+  const wait = waiting.length ? `\nЧекають «так» репетитора: ${waiting.map((w) => label(w.ts)).join(', ')}.` : '';
+  if (waiting.length >= c.BOOK_MAX) return { ok: true, text: `<b>${esc(s.name)}</b>: уже ${c.BOOK_MAX} запити чекають на репетитора. Дочекайся відповіді або скасуй один.${wait}`, markup: kb(waiting.map((w) => [b(`Скасувати запит ${label(w.ts)}`, `bx:${w.id}`)])) };
+  const slots = await c.bookSlots(env, t, dur, now);
+  if (!slots.length) return { ok: true, text: `<b>${esc(s.name)}</b>: вільних годин на найближчі 14 днів нема. Напиши репетитору сюди, я передам.${wait}` };
+  if (!ds) return { ok: true, text: `<b>${esc(s.name)}</b>: обери день уроку (${dur} хв). ${c.bookRule(t)}${wait}`, markup: c.dayButtons(s.id, slots, 'bd') };
+  const day = slots.filter((ts) => ts >= ds && ts < dayStart(ds, 1));
+  return { ok: true, text: day.length ? `<b>${esc(s.name)}</b>: вільні години, ${label(ds).slice(0, 8)}. Обери, о котрій:` : `<b>${esc(s.name)}</b>: на цей день уже все зайнято.`,
+    markup: kb([...c.slotButtons(s.id, day, 'bs').inline_keyboard, [b('Інший день', `bk:${s.id}`)]]) };
+}
+/** /book from a student or parent: one child without a weekly time goes straight to the days; several get a button each. */
+async function bookStart(env: Env, uid: number, kids: c.Student[], now: number) {
+  const flex: c.Student[] = [];
+  for (const s of kids) if ((await c.bookCheck(env, s)).ok) flex.push(s);
+  if (!flex.length) return send(env, uid, 'У тебе постійний розклад, тож урок сам не обираєш. Щоб перенести урок, натисни «Перенести» під нагадуванням або синю кнопку «Дзвоник». Додатковий урок узгодь із репетитором, просто напиши сюди.');
+  if (flex.length > 1) return send(env, uid, 'Для кого обираємо урок?', kb(flex.map((s) => [b(s.name.slice(0, 40), `bk:${s.id}`)])));
+  const v = await bookView(env, flex[0], now);
+  return send(env, uid, v.text, v.markup);
 }
 
 /** The student whose balance and price this student pays from: themselves, or the account holder of a pair with one account. */
@@ -569,8 +612,14 @@ async function studentHome(env: Env, uid: number, now: number, dropKeyboard = fa
   for (const s of await c.studentsOfContact(env, uid)) {
     const ls = await c.lessonsOfStudent(env, s.id, now), a = await accountOf(env, s);
     const mates = (l: { mates: string | null }) => (l.mates ? ` (у парі: ${esc(l.mates.split(', ').map(c.firstName).join(', '))})` : '');
-    await send(env, uid, `<b>${esc(s.name)}</b>, найближчі уроки:\n${ls.slice(0, 4).map((l) => label(l.start_ts) + mates(l)).join('\n') || 'поки нема'}\n\nОплата: ${c.balanceText(a)}${a.id !== s.id || s.pair_mode === 'shared' ? ', рахунок спільний на пару' : ''}.`,
-      ls[0] ? kb([ls[0].mates ? [b('Не зможу на найближчий', `nz:${ls[0].id}`)] : [b('Перенести найближчий', `mv:${ls[0].id}`), b('Скасувати його', `cx:${ls[0].id}`)]]) : undefined);
+    // A student without a weekly time books lessons; their waiting requests are listed with a way to take one back.
+    const flex = !s.pair && !(await c.regularOf(env, s.id)).length, waiting = flex ? await c.bookingsOf(env, s.id, now) : [];
+    const rows: Btn[][] = [];
+    if (flex) rows.push([b('Обрати час уроку', `bk:${s.id}`)]);
+    if (ls[0]) rows.push(ls[0].mates ? [b('Не зможу на найближчий', `nz:${ls[0].id}`)] : [b('Перенести найближчий', `mv:${ls[0].id}`), b('Скасувати його', `cx:${ls[0].id}`)]);
+    for (const w of waiting) rows.push([b(`Скасувати запит ${label(w.ts)}`, `bx:${w.id}`)]);
+    await send(env, uid, `<b>${esc(s.name)}</b>, найближчі уроки:\n${ls.slice(0, 4).map((l) => label(l.start_ts) + mates(l)).join('\n') || 'поки нема'}${flex ? `\n\nПостійного часу нема: урок обираєш сам, кнопка «Обрати час уроку».${waiting.length ? `\nЧекають «так» репетитора: ${waiting.map((w) => label(w.ts)).join(', ')}.` : ''}` : ''}\n\nОплата: ${c.balanceText(a)}${a.id !== s.id || s.pair_mode === 'shared' ? ', рахунок спільний на пару' : ''}.`,
+      rows.length ? kb(rows) : undefined);
   }
 }
 
@@ -587,7 +636,9 @@ async function studentsList(env: Env, t: c.Tutor) {
   const list = await c.studentsOf(env, t.id);
   if (!list.length) return send(env, t.id, 'Учнів ще нема. Напиши, наприклад:\n<code>Марк, вт чт 16:00, 450</code>');
   const p = parts(Date.now());
-  return send(env, t.id, '<b>Учні</b>. Тисни на учня, щоб записати оплату чи взяти посилання. 👥 означає пару.', kb(list.map((s) => [b(`${isBday(s.bday, p.y, p.m, p.d) ? '🎂 ' : ''}${c.withIcon(s.name, s.icon)}${s.pair ? ' 👥' : ''}${s.note ? ` (${s.note.slice(0, 18)})` : ''} · ${moneyLine(s, list)}`, `st:${s.id}`)])));
+  const fixed = new Set((await env.DB.prepare('SELECT DISTINCT r.student_id FROM regular r JOIN students s ON s.id = r.student_id WHERE s.tutor_id = ? AND s.active = 1').bind(t.id).all<{ student_id: number }>()).results.map((r) => r.student_id));
+  return send(env, t.id, `<b>Учні</b>. Тисни на учня, щоб записати оплату чи взяти посилання. 👥 означає пару${list.some((s) => !fixed.has(s.id)) ? ', 🔀 без постійного часу (обирає урок сам)' : ''}.`,
+    kb(list.map((s) => [b(`${isBday(s.bday, p.y, p.m, p.d) ? '🎂 ' : ''}${c.withIcon(s.name, s.icon)}${s.pair ? ' 👥' : ''}${fixed.has(s.id) ? '' : ' 🔀'}${s.note ? ` (${s.note.slice(0, 18)})` : ''} · ${moneyLine(s, list)}`, `st:${s.id}`)])));
 }
 
 async function studentCard(env: Env, t: c.Tutor, id: number) {
@@ -599,7 +650,8 @@ async function studentCard(env: Env, t: c.Tutor, id: number) {
   const mate = s.pair ? await c.getStudent(env, s.pair) : null, a = await accountOf(env, s);
   const pairLine = mate ? `У парі з: <b>${esc(mate.name)}</b>, ${c.MODE_TEXT[s.pair_mode ?? 'each']}.\n` : '';
   const price = a.id !== s.id ? `${a.price} грн за пару` : `${s.price} грн${s.pair_mode === 'shared' && s.pair ? ' за пару' : ''}`;
-  return send(env, t.id, `<b>${esc(c.withIcon(s.name, s.icon))}</b>\n${pairLine}${s.note ? `Помітка (бачиш лише ти): <i>${esc(s.note)}</i>\n` : ''}${s.bday ? `День народження: ${bdayText(s.bday)}\n` : ''}${await c.schedText(env, s.id)} · ${price} · ${c.durOf(s, t)} хв\nОплата: ${c.balanceText(a)}${a.pair && a.pair_mode === 'shared' ? ' (спільний рахунок пари)' : ''}\n${joined?.n ? `Підключено до бота: ${joined.n}` : 'До бота ще ніхто не підключився'}\n\nПосилання для учня:\n${link}\n\nМожна написати:\n<code>${first} помітка: текст</code>\n<code>${first} ціна 500</code>\n<code>${first} тривалість 90</code>\n<code>${first} баланс 5</code>\n<code>${first} тепер вт 17:00 чт 18:00</code>\n<code>${first} день народження 14.03</code>\n${mate ? `<code>розпарувати ${first}</code>` : `<code>пара ${first} і Оля</code>`}`,
+  const sched = await c.schedText(env, s.id), flex = !sched && !s.pair;
+  return send(env, t.id, `<b>${esc(c.withIcon(s.name, s.icon))}</b>\n${pairLine}${s.note ? `Помітка (бачиш лише ти): <i>${esc(s.note)}</i>\n` : ''}${s.bday ? `День народження: ${bdayText(s.bday)}\n` : ''}${sched || c.FLEX} · ${price} · ${c.durOf(s, t)} хв\n${flex ? 'Урок обирає сам: кнопка «Обрати час уроку» в його чаті й на екрані «Дзвоник».\n' : ''}Оплата: ${c.balanceText(a)}${a.pair && a.pair_mode === 'shared' ? ' (спільний рахунок пари)' : ''}\n${joined?.n ? `Підключено до бота: ${joined.n}` : 'До бота ще ніхто не підключився'}\n\nПосилання для учня:\n${link}\n\nМожна написати:\n<code>${first} помітка: текст</code>\n<code>${first} ціна 500</code>\n<code>${first} тривалість 90</code>\n<code>${first} баланс 5</code>\n<code>${first} тепер вт 17:00 чт 18:00</code>\n${sched && !mate ? `<code>${first} без розкладу</code>\n` : ''}<code>${first} день народження 14.03</code>\n${mate ? `<code>розпарувати ${first}</code>` : `<code>пара ${first} і Оля</code>`}`,
     kb([[b('+1 урок', `pay:${a.id}:1`), b('+4', `pay:${a.id}:4`), b('+8', `pay:${a.id}:8`), b('−1', `pay:${a.id}:-1`)], [b(s.note ? 'Змінити помітку' : 'Помітка', `nt:${s.id}`), b('Прибрати учня', `del:${s.id}`)], ...(mate ? [[b('Розпарувати', `up:${s.id}`)]] : [])]));
 }
 
@@ -716,8 +768,8 @@ export async function unpair(env: Env, t: c.Tutor, keep: c.Student, now: number)
   if (!leave) return { ok: false, msg: 'Цей учень не в парі.' };
   const bal = await unpairCore(env, keep, leave, now);
   await c.notifyStudent(env, keep.id, `<b>${esc(keep.name)}</b>: уроки тепер без пари, час той самий: ${await c.schedText(env, keep.id)}.`);
-  await c.notifyStudent(env, leave.id, `<b>${esc(leave.name)}</b>: уроки в парі завершено. Новий час скаже репетитор.`);
-  return { ok: true, msg: `Розпарував. ${esc(keep.name)} лишився на ${await c.schedText(env, keep.id) || 'своєму часі'}${bal ? `, спільний рахунок (${bal} ур.) перейшов до нього` : ''}. ${esc(leave.name)} поки без постійного розкладу, задай так: <code>${esc(c.firstName(leave.name))} тепер вт 17:00</code>` };
+  await c.notifyStudent(env, leave.id, `<b>${esc(leave.name)}</b>: уроки в парі завершено. Поки постійного часу нема: новий час скаже репетитор, або обери урок сам.`, c.bookKb(leave.id));
+  return { ok: true, msg: `Розпарував. ${esc(keep.name)} лишився на ${await c.schedText(env, keep.id) || 'своєму часі'}${bal ? `, спільний рахунок (${bal} ур.) перейшов до нього` : ''}. ${esc(leave.name)} тепер ${c.FLEX}: може сам обрати урок із твоїх вільних годин. Задати постійний час: <code>${esc(c.firstName(leave.name))} тепер вт 17:00</code>` };
 }
 
 // ---------- Free window ----------
@@ -822,8 +874,26 @@ async function onCallback(env: Env, q: any, now: number) {
     return r.ok || /зайнято|неактуальне/.test(r.msg) ? replace(r.msg) : undefined;
   }
 
+  // A student without a weekly time books a lesson: day, then hour, then a request (or a lesson at once, if the tutor allowed it).
+  if (a === 'bk' || a === 'bd') {
+    const s = Number.isInteger(id) ? await c.getStudent(env, id) : null;
+    if (!s || !(await c.isContact(env, uid, s.id))) return answer('Це не твій учень.', true);
+    const v = await bookView(env, s, now, a === 'bd' ? +y * 60000 : 0);
+    if (!v.ok) return answer(v.text.replace(/<[^>]+>/g, ''), true);
+    await answer();
+    return a === 'bk' ? send(env, uid, v.text, v.markup) : replace(v.text, v.markup);
+  }
+  if (a === 'bs') {
+    const r = await c.requestBooking(env, id, +y * 60000, uid, now);
+    if (!r.ok) { await answer(r.msg.replace(/<[^>]+>/g, ''), true); return /зайнят|минув/.test(r.msg) ? replace(r.msg, c.bookKb(id)) : undefined; }
+    await answer();
+    return replace(r.msg);
+  }
+  if (a === 'bx') { const r = await c.cancelBooking(env, id, uid, now); await answer(r.ok ? '' : r.msg, !r.ok); return r.ok ? replace(r.msg) : undefined; }
+
   if (!t) return answer();
   if (a === 'st') { await answer(); return studentCard(env, t, id); }
+
   if (a === 'pay' || a === 'payc') {
     // pay: the +1/+4/+8/−1 buttons of a student card; payc: «Так, +k ур.» after a sum in hryvnias.
     const s = await c.getStudent(env, id), n = +y;
@@ -1017,6 +1087,25 @@ export async function reschedule(env: Env, t: c.Tutor, s: c.Student, slots: Slot
   return { ok: true, msg: `Новий постійний розклад ${name}: <b>${sched}</b>. Разові уроки й ті, що ви вже перенесли окремо, лишились на своїх місцях.` };
 }
 
+/** «Марк без розкладу»: no weekly time from now on. The weekly lessons ahead go away; one-off and already moved lessons stay. */
+export async function makeFlexible(env: Env, t: c.Tutor, s: c.Student, now: number): Promise<c.Result> {
+  if (s.tutor_id !== t.id) return { ok: false, msg: 'Нема такого учня.' };
+  const name = esc(s.name), first = esc(c.firstName(s.name));
+  if (s.pair) return { ok: false, msg: `${name} у парі, а пара ходить на спільний час. Спершу <code>розпарувати ${first}</code>, тоді зробиш без постійного часу.` };
+  if (!(await c.regularOf(env, s.id)).length) return { ok: true, msg: `${name} і так ${c.FLEX}. Задати постійний час: <code>${first} тепер вт 16:00</code>` };
+  const regular = "student_id = ? AND status = 'planned' AND start_ts = origin_ts AND extra = 0 AND start_ts > ?";
+  const r = await env.DB.batch([
+    env.DB.prepare('DELETE FROM regular WHERE student_id = ?').bind(s.id),
+    env.DB.prepare(`UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE ${regular})`).bind(s.id, now),
+    env.DB.prepare(`DELETE FROM lessons WHERE ${regular}`).bind(s.id, now),
+  ]);
+  const gone = r[2]?.meta?.changes ?? 0;
+  const kept = (await env.DB.prepare("SELECT start_ts FROM lessons WHERE student_id = ? AND status = 'planned' AND start_ts > ? ORDER BY start_ts").bind(s.id, now).all<{ start_ts: number }>()).results;
+  const keptText = kept.length ? ` Лишились окремо записані уроки: ${kept.slice(0, 4).map((l) => label(l.start_ts)).join(', ')}.` : '';
+  await c.notifyStudent(env, s.id, `<b>${name}</b>: тепер ${c.FLEX}. Урок на кожен тиждень обираєш сам із вільних годин репетитора: кнопка нижче або /book.${keptText}`, c.bookKb(s.id));
+  return { ok: true, msg: `Готово: ${name} тепер ${c.FLEX}. Прибрав уроків за розкладом попереду: ${gone}.${keptText} Тепер ${first} сам обирає урок із твоїх вільних годин, а ти підтверджуєш (або записи приймаються самі, див. «Налаштування»). Повернути постійний час: <code>${first} тепер вт 16:00</code>` };
+}
+
 export async function removeStudent(env: Env, s: c.Student): Promise<string> {
   let extra = '';
   if (s.pair) {
@@ -1033,6 +1122,7 @@ export async function removeStudent(env: Env, s: c.Student): Promise<string> {
     env.DB.prepare('UPDATE students SET active = 0 WHERE id = ?').bind(s.id),
     env.DB.prepare("UPDATE moves SET status = 'declined' WHERE status = 'pending' AND lesson_id IN (SELECT id FROM lessons WHERE student_id = ?)").bind(s.id),
     env.DB.prepare("UPDATE lessons SET status = 'cancelled' WHERE student_id = ? AND status = 'planned'").bind(s.id),
+    env.DB.prepare("UPDATE offers SET status = 'closed' WHERE sid = ? AND status = 'claimed'").bind(s.id),
   ]);
   return `Прибрав учня ${esc(s.name)} і його майбутні уроки.${extra}`;
 }
@@ -1137,7 +1227,7 @@ const pendingOf = (v: string | undefined, now: number): Pending | null => {
 };
 const savePending = (env: Env, uid: number, p: Pending) =>
   env.DB.prepare('INSERT OR REPLACE INTO kv(k, v) VALUES(?, ?)').bind(`imp:${uid}`, JSON.stringify(p)).run();
-const slotText = (slots: Slot[]) => slots.map((x) => `${DAY_SHORT[x.day]} ${hm(x.time)}`).join(', ');
+const slotText = (slots: Slot[]) => slots.map((x) => `${DAY_SHORT[x.day]} ${hm(x.time)}`).join(', ') || c.FLEX;
 
 async function importStart(env: Env, t: c.Tutor, tt: Timetable, now: number) {
   if (tt.items.length > IMPORT_MAX) return send(env, t.id, `Тут ${plural(tt.items.length, ['учень', 'учні', 'учнів'])}, за раз я беру до ${IMPORT_MAX}. Розбий розклад на кілька повідомлень.`);

@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS offers(id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id
 CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
 -- Позначка «виправлення» в історії оплат. Код працює і до, і після цього рядка (до нього виправлення пишуться без позначки).
 ALTER TABLE payments ADD COLUMN kind TEXT;
+-- Учні без постійного часу: нових колонок нема (запит на урок це offers.kind = 'book'). Індекс необов'язковий, код працює і без нього.
+CREATE INDEX IF NOT EXISTS regular_student ON regular(student_id);
 ```
 
 ## Деплой

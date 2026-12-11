@@ -196,6 +196,28 @@ try {
     step('no evening wrap-up before 20:30 Kyiv');
   }
 
+  // 5. A student without a weekly time: added in chat, books by buttons and /book, the tutor confirms in chat.
+  const FLEX_KID = 905;
+  out = textOf(await msg(TUTOR, 'Гліб, 300'), TUTOR);
+  assert.match(out, /Додав: <b>Гліб<\/b>, без постійного часу, 300 грн/);
+  await msg(FLEX_KID, `/start ${/start=(\w+)/.exec(out)[1]}`);
+  const btn = (cs, re) => cs.flatMap((c) => c.reply_markup?.inline_keyboard?.flat() ?? []).map((x) => x.callback_data).find((d) => d && re.test(d));
+  calls = await msg(FLEX_KID, '/book');
+  assert.match(textOf(calls, FLEX_KID), /обери день уроку/);
+  calls = await tap(FLEX_KID, btn(calls, /^bd:/));
+  const hour = btn(calls, /^bs:/);
+  assert.ok(hour, 'free hours of the day');
+  calls = await tap(FLEX_KID, hour);
+  assert.match(textOf(calls, FLEX_KID), /Запит на урок .*надіслано/);
+  assert.match(textOf(calls, TUTOR), /<b>Гліб<\/b> хоче урок/);
+  calls = await tap(TUTOR, btn(calls, /^wy:/));
+  assert.match(textOf(calls, FLEX_KID), /записав тебе на урок/);
+  assert.match(textOf(calls, TUTOR), /Записав: Гліб/);
+  calls = await msg(TUTOR, 'Учні');
+  assert.ok(calls.flatMap((c) => c.reply_markup?.inline_keyboard?.flat() ?? []).some((x) => /Гліб 🔀/.test(x.text)), 'marked in the list');
+  assert.match(textOf(await msg(TUTOR, 'Марк без розкладу'), TUTOR), /Марк тепер без постійного часу/);
+  step('flexible student: added in one line, books with /book, the tutor confirms, the list marks him; «без розкладу» switches');
+
   console.log(`\nE2E-CHAT PASSED: ${passed} steps`);
   for (const n of notes) console.log(`note: ${n}`);
 } catch (e) {

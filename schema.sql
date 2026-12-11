@@ -41,7 +41,10 @@ CREATE TABLE IF NOT EXISTS moves(
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 
 -- A free window the tutor offered to families. status: open, claimed (someone tapped, waits for the tutor), taken, closed.
--- kind: 'extra' or 'move'; sid and dur belong to the claimer; move_id links a 'move' claim to its row in moves.
+-- kind: 'extra', 'move' or 'book'; sid and dur belong to the claimer; move_id links a 'move' claim to its row in moves.
+-- 'book': a student without a weekly time (no rows in regular) asks for a lesson at ts; 'claimed' holds the hour until the tutor answers,
+-- 'taken' after «Так» (the lesson is then a one-off, extra = 1), 'closed' after «Ні», a cancel, a day away or expiry.
+-- kv 'away:<tutor>:<minute of day start>' = day start ms: days the tutor said «мене не буде», so nobody books them.
 CREATE TABLE IF NOT EXISTS offers(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, ts INTEGER NOT NULL, gap INTEGER NOT NULL,
   status TEXT DEFAULT 'open', sid INTEGER, kind TEXT, dur INTEGER, move_id INTEGER, created INTEGER);
@@ -50,3 +53,5 @@ CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
 -- payments.kind: NULL for a payment, 'fix' for a correction by the tutor (плюс, мінус, баланс). Production: ALTER TABLE payments ADD COLUMN kind TEXT;
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, n INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT);
 CREATE INDEX IF NOT EXISTS payments_student ON payments(student_id, ts);
+-- Speeds up «has a weekly time?» checks for students without one. Optional, the code works without it.
+CREATE INDEX IF NOT EXISTS regular_student ON regular(student_id);

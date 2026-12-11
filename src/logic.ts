@@ -54,15 +54,19 @@ export function parseSlots(text: string): Slot[] | null {
 export const DURS = [30, 45, 60, 90, 120];
 const DUR_RE = /^(\d{2,3})\s*(?:хв|хвилин\S*|min)\.?$/i;
 
-/** "Марк, вт чт 16:00, 450", "Оля, вт 16:00 чт 17:30, 500", "Марк, вт 16:00, 450, 90 хв" */
+/** A name a tutor types for a student without a weekly time: letters, spaces, apostrophes, dots and dashes only. */
+const NAME_ONLY = /^[\p{L}'][\p{L}' .-]*$/u;
+/** "Марк, вт чт 16:00, 450", "Оля, вт 16:00 чт 17:30, 500", "Марк, вт 16:00, 450, 90 хв".
+ *  "Марк, 450" and "Марк, 450, 90 хв": a student without a weekly time (`slots` is empty), who picks a lesson every week. */
 export function parseStudent(text: string): { name: string; slots: Slot[]; price: number; dur?: number } | null {
   const p = text.split(',').map((x) => x.trim()).filter(Boolean);
   const d = p.length ? DUR_RE.exec(p[p.length - 1]) : null;
   if (d) p.pop();
-  if (p.length < 3 || p[0].length > 40) return null;
+  if (p.length < 2 || p[0].length > 40) return null;
   const last = p[p.length - 1];
   if (!/^\d[\d\s]*(грн|₴)?\.?$/i.test(last)) return null;
-  const slots = parseSlots(p.slice(1, -1).join(' '));
+  if (p.length === 2 && !NAME_ONLY.test(p[0])) return null;
+  const slots = p.length === 2 ? [] : parseSlots(p.slice(1, -1).join(' '));
   if (!slots) return null;
   const out: { name: string; slots: Slot[]; price: number; dur?: number } = { name: p[0], slots, price: parseInt(last.replace(/\D/g, ''), 10) };
   if (d) out.dur = +d[1];
@@ -81,6 +85,12 @@ export function parseReschedule(text: string) {
   if (!m) return null;
   const slots = parseSlots(m[2]);
   return slots ? { name: m[1], slots } : null;
+}
+
+/** "Марк без розкладу", "Марк без постійного часу": the student stops having a weekly time and picks lessons every week. */
+export function parseFlex(text: string) {
+  const m = re(String.raw`^${NAME}\s+без\s+(?:постійного\s+)?(?:розкладу|часу)\.?$`).exec(norm(text));
+  return m ? m[1] : null;
 }
 
 /** "додай Марку урок у суботу о 12": one extra lesson */
