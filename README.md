@@ -77,6 +77,8 @@ ALTER TABLE moves ADD COLUMN agreed TEXT DEFAULT '';
 CREATE INDEX IF NOT EXISTS lessons_pair ON lessons(pair, start_ts);
 CREATE TABLE IF NOT EXISTS offers(id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, ts INTEGER NOT NULL, gap INTEGER NOT NULL, status TEXT DEFAULT 'open', sid INTEGER, kind TEXT, dur INTEGER, move_id INTEGER, created INTEGER);
 CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
+-- Позначка «виправлення» в історії оплат. Код працює і до, і після цього рядка (до нього виправлення пишуться без позначки).
+ALTER TABLE payments ADD COLUMN kind TEXT;
 ```
 
 ## Деплой
@@ -85,6 +87,6 @@ CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
 2. `npx wrangler login`
 3. `npx wrangler d1 create dzvonyk` і встав `database_id` у `wrangler.toml`.
 4. `npm run db:init`
-5. `npx wrangler secret put BOT_TOKEN` і `npx wrangler secret put WEBHOOK_SECRET` (будь-який довгий випадковий рядок).
+5. `npx wrangler secret put BOT_TOKEN` і `npx wrangler secret put WEBHOOK_SECRET` (будь-який довгий випадковий рядок). Можна ще задати `BOT_USERNAME` (ім'я бота без @) у `[vars]`: тоді посилання для учнів не залежать від відповіді Telegram на `getMe`.
 6. `npm run deploy`
 7. Відкрий `https://<адреса воркера>/setup?key=<WEBHOOK_SECRET>` один раз: це підключає вебхук і кнопку Mini App.

@@ -214,7 +214,8 @@ function el(tag, cls, text, kids) {
   (kids || []).forEach((k) => k && e.appendChild(k));
   return e;
 }
-function btn(text, cls, fn) { const e = el('button', 'btn ' + (cls || ''), text); e.type = 'button'; e.onclick = () => { buzz(); fn(e); }; return e; }
+// A button stays disabled while what it started is running, so a double tap does not send the same thing twice.
+function btn(text, cls, fn) { const e = el('button', 'btn ' + (cls || ''), text); e.type = 'button'; e.onclick = async () => { if (e.disabled) return; buzz(); e.disabled = true; try { await fn(e); } finally { e.disabled = false; } }; return e; }
 function toast(msg) { toastEl.textContent = msg; toastEl.style.display = 'none'; void toastEl.offsetWidth; toastEl.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (toastEl.style.display = 'none'), 4200); }
 function openSheet(kids) { sheetBody.replaceChildren(...kids.filter(Boolean), btn('Закрити', '', closeSheet)); sheet.classList.add('on'); sheetBody.scrollTop = 0; }
 function closeSheet() { sheet.classList.remove('on'); }
@@ -252,9 +253,14 @@ async function api(path, body) {
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-init-data': init, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return r.json();
 }
+/** A one-off id of one tap: the server records a payment once per id. */
+const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 async function act(body, keepSheet) {
+  // One action at a time: a second tap while the first is on its way is ignored.
+  if (act.busy) return { ok: false };
+  act.busy = true;
   let r;
-  try { r = await api('/api/act', body); } catch (e) { r = { ok: false, msg: 'Нема зв\'язку. Спробуй ще раз.' }; }
+  try { r = await api('/api/act', body); } catch (e) { r = { ok: false, msg: 'Нема зв\'язку. Спробуй ще раз.' }; } finally { act.busy = false; }
   if (r.ok !== false && !keepSheet) closeSheet();
   toast(r.msg || r.error || 'Готово');
   if (r.ok !== false) buzz('ok');
@@ -585,15 +591,15 @@ function pairSheet(s) {
     btn('Зробити пару', 'main wide', () => (!other ? toast('Обери другого учня.') : !mode ? toast('Обери, як вони платять.') : act({ a: 'pair', id: s.id, with: other.id, mode })))]);
 }
 function studentSheet(s) {
-  const link = el('div', 'linkbox', s.link), acc = accountOf(s);
+  const link = el('div', 'linkbox', s.link || 'Посилання зараз не вийшло зробити: Telegram не відповів. Закрий і відкрий цей екран за хвилину.'), acc = accountOf(s);
   openSheet([el('h2', '', (s.cake ? '🎂 ' : '') + withIcon(s)), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
     s.bday ? el('p', 'soft', 'День народження: ' + s.bday + (s.cake ? ', сьогодні! 🎂' : '')) : null,
     s.pair ? el('p', 'soft', '👥 У парі з ' + s.pair.name + ', ' + (s.pair.mode === 'shared' ? 'один рахунок на пару' : 'кожен платить за себе') + '.') : null,
     el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', priceText(s) + (s.dur ? ' · ' + s.dur + ' хв' : ''))]), el('span', 'pill' + (acc.balance < 0 ? ' red' : acc.balance > 0 ? ' ok' : ''), balanceText(acc))]),
     el('span', 'lab', 'Записати оплату, уроків'),
-    el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))])),
+    el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n, rid: rid() }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1, rid: rid() }))])),
     el('span', 'lab', s.joined ? 'Підключено до бота: ' + s.joined : 'До бота ще ніхто не підключився'), link,
-    el('div', 'btns', null, [btn('Скопіювати посилання', '', async () => { try { await navigator.clipboard.writeText(s.link); toast('Скопійовано. Перешли учневі.'); } catch (e) { toast('Затисни посилання і скопіюй.'); } }),
+    el('div', 'btns', null, [btn('Скопіювати посилання', '', async () => { if (!s.link) return toast('Посилання ще нема. Спробуй за хвилину.'); try { await navigator.clipboard.writeText(s.link); toast('Скопійовано. Перешли учневі.'); } catch (e) { toast('Затисни посилання і скопіюй.'); } }),
       acc.balance < 0 ? btn('Нагадати про борг', '', () => act({ a: 'debt', id: acc.id })) : null]),
     s.pair ? btn('Розпарувати: ' + s.name + ' лишиться на цьому часі', 'wide', () => openSheet([el('h2', '', 'Розпарувати?'), el('p', 'soft', s.name + ' лишиться на своєму часі сам. ' + s.pair.name + ' втратить постійний розклад, і ти задаси йому новий. Обом сім\'ям напишу.'),
       el('div', 'btns', null, [btn('Так, розпарувати', 'danger', () => act({ a: 'unpair', id: s.id }))])]))

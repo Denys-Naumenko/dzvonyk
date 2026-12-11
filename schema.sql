@@ -47,5 +47,6 @@ CREATE TABLE IF NOT EXISTS offers(
   status TEXT DEFAULT 'open', sid INTEGER, kind TEXT, dur INTEGER, move_id INTEGER, created INTEGER);
 CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
 
-CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, n INTEGER NOT NULL, ts INTEGER NOT NULL);
+-- payments.kind: NULL for a payment, 'fix' for a correction by the tutor (плюс, мінус, баланс). Production: ALTER TABLE payments ADD COLUMN kind TEXT;
+CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, n INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT);
 CREATE INDEX IF NOT EXISTS payments_student ON payments(student_id, ts);

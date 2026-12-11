@@ -60,13 +60,18 @@ async function tutorState(env: Env, t: c.Tutor, now: number) {
       offers: offers.filter((o) => o.ts >= ds && o.ts < de).map((o) => ({ id: o.id, ts: o.ts, t: hm(minutesOf(o.ts)), status: o.status, kind: o.kind, name: o.sname ?? '', gap: o.gap })) });
   }
   const bot_ = await botUsername(env);
+  // Weekly hours and connected families of every student in two queries, not three per student.
+  const reg = await env.DB.prepare('SELECT r.student_id, r.weekday, r.time_min FROM regular r JOIN students s ON s.id = r.student_id WHERE s.tutor_id = ? AND s.active = 1 ORDER BY r.weekday, r.id')
+    .bind(t.id).all<{ student_id: number; weekday: number; time_min: number }>();
+  const joinedBy = new Map((await env.DB.prepare('SELECT c.student_id, COUNT(*) n FROM contacts c JOIN students s ON s.id = c.student_id WHERE s.tutor_id = ? AND s.active = 1 GROUP BY c.student_id')
+    .bind(t.id).all<{ student_id: number; n: number }>()).results.map((r) => [r.student_id, r.n]));
   const students: unknown[] = [];
   const today = parts(now);
   for (const s of list) {
-    const joined = await env.DB.prepare('SELECT COUNT(*) n FROM contacts WHERE student_id = ?').bind(s.id).first<{ n: number }>();
+    const mine = reg.results.filter((r) => r.student_id === s.id);
     const mate = s.pair ? byId.get(s.pair) : undefined, shared = !!mate && s.pair_mode === 'shared';
-    students.push({ id: s.id, name: s.name, icon: s.icon ?? '', dur: c.durOf(s, t), sched: await c.schedText(env, s.id), slots: (await c.regularOf(env, s.id)).map((r) => ({ day: r.weekday, time: r.time_min })),
-      price: s.price, balance: s.balance, note: s.note ?? '', joined: joined?.n ?? 0, link: `https://t.me/${bot_}?start=${s.code}`,
+    students.push({ id: s.id, name: s.name, icon: s.icon ?? '', dur: c.durOf(s, t), sched: c.schedOf(mine), slots: mine.map((r) => ({ day: r.weekday, time: r.time_min })),
+      price: s.price, balance: s.balance, note: s.note ?? '', joined: joinedBy.get(s.id) ?? 0, link: bot_ ? `https://t.me/${bot_}?start=${s.code}` : '',
       pair: mate ? { id: mate.id, name: mate.name, mode: s.pair_mode ?? 'each' } : null,
       // In a pair with one account the balance and price live on the member with the smaller id.
       account: shared ? c.accountId(s) : s.id,
@@ -122,15 +127,19 @@ async function monthState(env: Env, t: c.Tutor, now: number, off: number) {
 
 async function studentState(env: Env, kids: c.Student[], now: number) {
   const students: unknown[] = [];
+  // Children of one tutor share the tutor and the pending moves: loaded once per tutor.
+  const tutors = new Map<number, Promise<c.Tutor | null>>(), movesOf = new Map<number, Promise<c.Move[]>>();
+  const once = <T>(m: Map<number, Promise<T>>, id: number, f: () => Promise<T>) => { if (!m.has(id)) m.set(id, f()); return m.get(id)!; };
   for (const s of kids) {
     const ls = await c.lessonsOfStudent(env, s.id, now);
-    const moves = await c.pendingMoves(env, s.tutor_id);
+    const moves = await once(movesOf, s.tutor_id, () => c.pendingMoves(env, s.tutor_id));
     // A pair with one account: both families see the one shared balance and price; with own accounts each sees only their own.
     const acc = c.accountId(s) === s.id ? s : (await c.getStudent(env, c.accountId(s))) ?? s;
     const mate = s.pair ? await c.getStudent(env, s.pair) : null;
     const done = (await env.DB.prepare("SELECT start_ts ts, status FROM lessons WHERE student_id = ? AND status IN ('done', 'noshow') ORDER BY start_ts DESC LIMIT 8").bind(s.id).all<{ ts: number; status: string }>()).results;
-    const pays = (await env.DB.prepare('SELECT n, ts FROM payments WHERE student_id = ? ORDER BY ts DESC LIMIT 8').bind(acc.id).all<{ n: number; ts: number }>()).results;
-    const tutor = await c.getTutor(env, s.tutor_id);
+    // SELECT * also works before payments.kind exists.
+    const pays = (await env.DB.prepare('SELECT * FROM payments WHERE student_id = ? ORDER BY ts DESC LIMIT 8').bind(acc.id).all<{ n: number; ts: number; kind?: string | null }>()).results;
+    const tutor = await once(tutors, s.tutor_id, () => c.getTutor(env, s.tutor_id));
     students.push({
       id: s.id, name: s.name, icon: s.icon ?? '', icons: ICONS, dur: tutor ? c.durOf(s, tutor) : s.dur, tutor: tutor?.name ?? '', balance: acc.balance, price: acc.price, sched: await c.schedText(env, s.id),
       pair: mate ? { with: c.firstName(mate.name), mode: s.pair_mode ?? 'each' } : null,
@@ -143,7 +152,7 @@ async function studentState(env: Env, kids: c.Student[], now: number) {
       history: [...done.map((d) => d.status === 'noshow'
         ? { ts: d.ts, text: `Урок ${label(d.ts)}, учня не було`, n: -1, kind: 'noshow' }
         : { ts: d.ts, text: `Урок ${label(d.ts)}`, n: -1, kind: 'lesson' }),
-      ...pays.map((x) => ({ ts: x.ts, text: x.n > 0 ? `Оплата, ${label(x.ts).slice(3, 8)}` : `Виправлення, ${label(x.ts).slice(3, 8)}`, n: x.n, kind: 'pay' }))]
+      ...pays.map((x) => ({ ts: x.ts, text: x.n > 0 && x.kind !== 'fix' ? `Оплата, ${label(x.ts).slice(3, 8)}` : `Виправлення, ${label(x.ts).slice(3, 8)}`, n: x.n, kind: 'pay' }))]
         .sort((a, b) => b.ts - a.ts).slice(0, 10),
     });
   }
@@ -218,14 +227,14 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       // Free hours for a one-off lesson of this student, with the student's own length.
       const s = t ? await c.getStudent(env, int(body.sid)) : null;
       if (!t || !s || s.tutor_id !== t.id) return json({ slots: [] });
-      return json({ slots: (await c.freeFor(env, t, now, 14, 0, 0, c.durOf(s, t))).map((ts) => ({ ts, when: label(ts) })) });
+      return json({ slots: (await c.freeFor(env, t, now, 14, null, 0, c.durOf(s, t))).map((ts) => ({ ts, when: label(ts) })) });
     }
     if (a === 'slots') {
       const l = await c.getLesson(env, id);
       if (!l || (l.tutor_id !== uid && !(await c.isContact(env, uid, l.student_id)))) return json({ slots: [] });
       if (l.tutor_id !== uid && (await c.siblings(env, l)).length > 1) return json({ slots: [] });
       const tutor = (await c.getTutor(env, l.tutor_id))!;
-      return json({ slots: (await c.freeFor(env, tutor, now, 10, l.id, l.absent ? dayStart(l.start_ts, 0) : 0, l.dur)).map((ts) => ({ ts, when: label(ts) })) });
+      return json({ slots: (await c.freeFor(env, tutor, now, 10, l, l.absent ? dayStart(l.start_ts, 0) : 0, l.dur)).map((ts) => ({ ts, when: label(ts) })) });
     }
     if (a === 'move') {
       const l = await c.getLesson(env, id);
@@ -263,7 +272,13 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
     if (a === 'pay') {
       const s = await own(), n = int(body.n);
       if (!s || !n || n < -20 || n > 40) return json({ ok: false, msg: 'Не вийшло записати.' });
-      const upd = await c.pay(env, c.accountId(s), n);
+      // Once per tap: the app sends a one-off id with each tap. An older app without it gets a 3-second guard per student and amount.
+      const rid = typeof body.rid === 'string' && /^[\w-]{6,40}$/.test(body.rid) ? body.rid : '';
+      const claim = rid
+        ? await env.DB.prepare('INSERT OR IGNORE INTO kv(k, v) VALUES(?, ?)').bind(`tap:app:${uid}:${rid}`, String(now)).run()
+        : await env.DB.prepare('INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(kv.v AS INTEGER) < ?').bind(`tap:app:${uid}:${s.id}:${n}`, String(now), now - 3000).run();
+      if (!claim.meta.changes) return json({ ok: true, msg: 'Цю оплату вже записано.' });
+      const upd = await c.pay(env, c.accountId(s), n, n < 0 ? 'fix' : null);
       return json({ ok: true, msg: `${s.pair && s.pair_mode === 'shared' ? 'Рахунок пари' : s.name}: ${n > 0 ? '+' : ''}${n} ур. Тепер ${c.balanceText(upd)}.`, paid: n > 0 });
     }
     if (a === 'add') {
@@ -275,18 +290,18 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       if (!okIcon(icon)) return json({ ok: false, msg: 'Такої іконки нема. Обери зі списку.' });
       const bd = readBdayBody(body.bday);
       if (bd === false) return json({ ok: false, msg: 'День народження пиши як 14.03 або 14.03.2012.' });
-      const msg = await bot.addStudentCore(env, t, { name, slots, price, dur, icon }, now);
-      if (!msg.startsWith('Додав')) return json({ ok: false, msg: msg.replace(/<[^>]+>/g, '') });
+      const r = await bot.addStudentFull(env, t, { name, slots, price, dur, icon }, now);
+      if (!r.ok) return json({ ok: false, msg: r.msg.replace(/<[^>]+>/g, '') });
       const note = String(body.note ?? '').trim().slice(0, 200);
-      const code = /start=(\w+)/.exec(msg)?.[1] ?? '';
-      if (note) await env.DB.prepare('UPDATE students SET note = ? WHERE tutor_id = ? AND code = ?').bind(note, t.id, code).run();
-      if (bd) await env.DB.prepare('UPDATE students SET bday = ? WHERE tutor_id = ? AND code = ?').bind(bd, t.id, code).run();
-      return json({ ok: true, msg: `Додав: ${name}. Посилання для учня є в його картці.`, link: /https:\S+/.exec(msg)?.[0] });
+      if (note || bd) await env.DB.prepare('UPDATE students SET note = ?, bday = ? WHERE tutor_id = ? AND code = ?').bind(note, bd || null, t.id, r.code).run();
+      return json({ ok: true, msg: `Додав: ${name}. Посилання для учня є в його картці.`, link: /https:\S+/.exec(r.msg)?.[0] });
     }
     if (a === 'edit') {
       const s = await own();
       if (!s) return json({ ok: false, msg: 'Нема такого учня.' });
       const name = String(body.name ?? s.name).replace(/[,\n<>]/g, ' ').trim().slice(0, 40) || s.name, price = int(body.price ?? s.price);
+      if (name.toLowerCase() !== s.name.toLowerCase() && (await c.studentsOf(env, t.id)).some((x) => x.id !== s.id && x.name.toLowerCase() === name.toLowerCase()))
+        return json({ ok: false, msg: `Учень «${name}» уже є. Щоб не плутати, додай прізвище або літеру.` });
       if (!(price >= 0 && price <= 100000)) return json({ ok: false, msg: 'Ціна має бути числом.' });
       const dur = body.dur === undefined || body.dur === null ? c.durOf(s, t) : int(body.dur), icon = body.icon === undefined ? s.icon ?? '' : body.icon;
       if (!DURS.includes(dur)) return json({ ok: false, msg: bot.durError });
@@ -329,7 +344,7 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
     if (a === 'set') return json(await bot.setOption(env, t, String(body.key), int(body.val), now));
     if (a === 'extra') {
       const s = await own(), ts = int(body.ts);
-      if (!s || !(await c.freeFor(env, t, now, 14, 0, 0, c.durOf(s, t))).includes(ts)) return json({ ok: false, msg: 'Цей час уже зайнятий.' });
+      if (!s || !(await c.freeFor(env, t, now, 14, null, 0, c.durOf(s, t))).includes(ts)) return json({ ok: false, msg: 'Цей час уже зайнятий.' });
       const r = await c.addExtra(env, t, s, ts, !!body.both && !!s.pair, now);
       return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') });
     }

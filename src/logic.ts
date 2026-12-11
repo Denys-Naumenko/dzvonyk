@@ -6,6 +6,9 @@ const DAY_STEMS: [string, number][] = [
   ['понеділ', 1], ['вівтор', 2], ['серед', 3], ['четвер', 4], ["п'ятниц", 5], ['пятниц', 5], ['субот', 6], ['неділ', 7],
 ];
 const DAY_CODES: Record<string, number> = { пн: 1, вт: 2, ср: 3, чт: 4, пт: 5, сб: 6, нд: 7 };
+/** A student's name in a command: one to three words ("Марк", "Марія К", "Анна Марія П"). The shortest that fits wins, the rest is the command. */
+const NAME = String.raw`(\S+(?:\s+\S+){0,2}?)`;
+const re = (src: string, flags = 'i') => new RegExp(src, flags);
 
 export function parseDay(word: string): number | null {
   const w = norm(word).replace(/[.,]/g, '');
@@ -28,7 +31,7 @@ export function parseSlots(text: string): Slot[] | null {
   const out: Slot[] = [];
   let days: number[] = [];
   let last: number | null = null;
-  for (const tok of norm(text).split(/[\s,;]+/).filter(Boolean)) {
+  for (const tok of norm(text).split(/[\s,;/]+/).filter(Boolean)) {
     if (['о', 'об', 'і', 'та', 'й'].includes(tok)) continue;
     const d = parseDay(tok);
     if (d) { days.push(d); continue; }
@@ -68,13 +71,13 @@ export function parseStudent(text: string): { name: string; slots: Slot[]; price
 
 /** "Марк тривалість 90", "Марк тривалість 45 хв" */
 export function parseDuration(text: string) {
-  const m = /^(\S+)\s+тривал\S*\s*:?\s*(\d{2,3})\s*(?:хв\S*|min)?\.?$/i.exec(norm(text));
+  const m = re(String.raw`^${NAME}\s+тривал\S*\s*:?\s*(\d{2,3})\s*(?:хв\S*|min)?\.?$`).exec(norm(text));
   return m ? { name: m[1], dur: +m[2] } : null;
 }
 
 /** "Марк тепер вт 17:00 чт 18:00": a new permanent schedule */
 export function parseReschedule(text: string) {
-  const m = /^(\S+)\s+тепер\s+(.+)$/i.exec(norm(text));
+  const m = re(String.raw`^${NAME}\s+тепер\s+(.+)$`).exec(norm(text));
   if (!m) return null;
   const slots = parseSlots(m[2]);
   return slots ? { name: m[1], slots } : null;
@@ -82,7 +85,7 @@ export function parseReschedule(text: string) {
 
 /** "додай Марку урок у суботу о 12": one extra lesson */
 export function parseExtra(text: string) {
-  const m = /^дода\S*\s+(\S+)\s+урок\S*\s+(?:в\s+|у\s+|на\s+)?(\S+)\s+(?:о\s+|об\s+)?(\d{1,2}(?:[:.\-]\d{2})?)$/i.exec(norm(text));
+  const m = re(String.raw`^дода\S*\s+${NAME}\s+урок\S*\s+(?:в\s+|у\s+|на\s+)?(\S+)\s+(?:о\s+|об\s+)?(\d{1,2}(?:[:.\-]\d{2})?)$`).exec(norm(text));
   if (!m) return null;
   const day = parseDay(m[2]), time = parseTime(m[3]);
   return day && time !== null ? { name: m[1], day, time } : null;
@@ -90,7 +93,7 @@ export function parseExtra(text: string) {
 
 /** "перенеси Марка з вівторка на четвер о 17", "перенеси Марка на завтра о 15". Anything left over means "not understood". */
 export function parseMove(text: string) {
-  const m = /^перен\S*\s+(\S+)(?:\s+і?з\s+(\S+))?\s+на\s+(\S+)(?:\s+(?:о\s+|об\s+|на\s+)?(\d{1,2}(?:[:.\-]\d{2})?))?$/i.exec(norm(text));
+  const m = re(String.raw`^перен\S*\s+${NAME}(?:\s+і?з\s+(\S+))?\s+на\s+(\S+)(?:\s+(?:о\s+|об\s+|на\s+)?(\d{1,2}(?:[:.\-]\d{2})?))?$`).exec(norm(text));
   if (!m) return null;
   const rel: Record<string, number> = { сьогодні: 0, завтра: 1, післязавтра: 2 };
   const toOffset = m[3] in rel ? rel[m[3]] : null, toDay = parseDay(m[3]);
@@ -102,10 +105,11 @@ export function parseMove(text: string) {
   return { name: m[1], fromDay, toDay, toOffset, time };
 }
 
-/** "у п'ятницю мене не буде", "завтра мене нема". Needs "мене" or "я", so talk about a student is not read as absence. */
+/** "у п'ятницю мене не буде", "завтра мене нема", "завтра я не буду", "у мене в пт вихідний". Needs "мене" or "я",
+ *  so talk about a student is not read as absence. */
 export function parseAbsent(text: string): { wd?: number; offset?: number } | null {
   const t = norm(text);
-  if (!/(не буде|нема)/.test(t) || !/(^|\s)(мене|я)(\s|$)/.test(t)) return null;
+  if (!/(не буде|не буду|нема|вихідн|не працю)/.test(t) || !/(^|\s)(мене|я)(\s|$)/.test(t)) return null;
   const rel: Record<string, number> = { сьогодні: 0, завтра: 1, післязавтра: 2 };
   for (const w of t.split(/\s+/)) {
     if (w in rel) return { offset: rel[w] };
@@ -115,27 +119,32 @@ export function parseAbsent(text: string): { wd?: number; offset?: number } | nu
   return null;
 }
 
-/** "Марк заплатив 8". The number is returned as typed; the caller decides whether it is lessons or money. */
-export function parsePaid(text: string) {
-  const m = /^(\S+)\s+(?:за|о|с)плати\S*\s*(?:за\s+)?(\d{1,7})/i.exec(norm(text));
-  return m ? { name: m[1], n: +m[2] } : null;
+/** "Марк заплатив 8", "Марк заплатив 4 000", "Марія К заплатила 4к", "Марк оплатив 1200 грн". The number is returned as a whole number;
+ *  `money` says the text itself calls it hryvnias (грн, ₴, к, тис), `lessons` that it calls it lessons. Otherwise the caller decides. */
+export function parsePaid(text: string): { name: string; n: number; money?: boolean; lessons?: boolean } | null {
+  const m = re(String.raw`^${NAME}\s+(?:за|о|с)плати\S*\s*(?:за\s+)?(\d{1,3}(?:\s\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)\s*(к|тис\S*|тисяч\S*)?\s*(грн\S*|₴|гривен\S*|гривн\S*|ур\S*)?(?:\s.*)?$`).exec(norm(text));
+  if (!m) return null;
+  const k = !!m[3], v = +m[2].replace(/\s/g, '').replace(',', '.') * (k ? 1000 : 1);
+  if (!Number.isInteger(v)) return null;
+  const unit = m[4] ?? '';
+  return { name: m[1], n: v, ...(k || /^(грн|₴|гривен|гривн)/.test(unit) ? { money: true } : {}), ...(/^ур/.test(unit) ? { lessons: true } : {}) };
 }
 
 /** "Марк мінус 3", "Марк плюс 2", "Марк баланс 5": fixing the lesson balance by hand */
 export function parseAdjust(text: string) {
-  const m = /^(\S+)\s+(мінус|плюс|баланс)\s+(-?\d{1,3})$/i.exec(norm(text));
+  const m = re(String.raw`^${NAME}\s+(мінус|плюс|баланс)\s+(-?\d{1,3})$`).exec(norm(text));
   return m ? { name: m[1], op: m[2] as 'мінус' | 'плюс' | 'баланс', n: +m[3] } : null;
 }
 
 /** "Марк помітка: 7 клас, готуємось до НМТ". An empty text clears the note. */
 export function parseNote(text: string) {
-  const m = /^(\S+)\s+(?:помітка|помітку|нотатка|нотатку|примітка|примітку)\s*:?\s*([\s\S]*)$/i.exec(text.trim());
+  const m = re(String.raw`^${NAME}\s+(?:помітка|помітку|нотатка|нотатку|примітка|примітку)(?:\s*:\s*|\s+|$)([\s\S]*)$`).exec(text.trim());
   return m ? { name: m[1].toLowerCase(), note: m[2].trim().slice(0, 200) } : null;
 }
 
 /** "Марк ціна 500" */
 export function parsePrice(text: string) {
-  const m = /^(\S+)\s+ціна\s+(\d{2,5})/i.exec(norm(text));
+  const m = re(String.raw`^${NAME}\s+ціна\s+(\d{2,5})`).exec(norm(text));
   return m ? { name: m[1], price: +m[2] } : null;
 }
 
@@ -145,16 +154,20 @@ export function pairNames(text: string): [string, string] | null {
   return m && m[1].toLowerCase() !== m[2].toLowerCase() ? [m[1], m[2]] : null;
 }
 
-/** "пара Марк і Оля", "пара Марк+Оля", "пара Марк Оля" */
+/** "пара Марк і Оля", "пара Марк+Оля", "пара Марк Оля", "пара Марія К і Оля" */
 export function parsePair(text: string): [string, string] | null {
   const m = /^пара\s+(.+)$/i.exec(norm(text));
   if (!m) return null;
-  return pairNames(m[1]) ?? (/^(\S+)\s+(\S+)$/.exec(m[1]) && m[1].split(/\s+/)[0] !== m[1].split(/\s+/)[1] ? (m[1].split(/\s+/) as [string, string]) : null);
+  const two = pairNames(m[1]) ?? (/^(\S+)\s+(\S+)$/.exec(m[1]) && m[1].split(/\s+/)[0] !== m[1].split(/\s+/)[1] ? (m[1].split(/\s+/) as [string, string]) : null);
+  if (two) return two;
+  // Longer names need "і", "та" or "+" between them.
+  const x = /^(\S+(?:\s+\S+){0,2}?)\s*(?:\+|\s(?:і|та|й)\s)\s*(\S+(?:\s+\S+){0,2})$/.exec(m[1]);
+  return x && x[1] !== x[2] ? [x[1], x[2]] : null;
 }
 
 /** "розпарувати Марк", "розпаруй Марка" */
 export function parseUnpair(text: string) {
-  const m = /^розпар\S*\s+(\S+)$/i.exec(norm(text));
+  const m = re(String.raw`^розпар\S*\s+${NAME}$`).exec(norm(text));
   return m ? m[1] : null;
 }
 
@@ -186,7 +199,7 @@ export function isBday(v: string | null | undefined, y: number, m: number, d: nu
 
 /** "Марк день народження 14.03", "Марк др 14.03.2012", "Марк день народження прибрати". `bday` is '' to clear. */
 export function parseBirthday(text: string): { name: string; bday: string } | null {
-  const m = /^(\S+)\s+(?:день\s+народження|д\.?\s?р\.?|днюха)\s*:?\s*(.+)$/i.exec(norm(text));
+  const m = re(String.raw`^${NAME}\s+(?:день\s+народження|д\.?\s?р\.?|днюха)\s*:?\s*(.+)$`).exec(norm(text));
   if (!m) return null;
   if (/^(прибра\S*|видал\S*|нема|-)$/.test(m[2])) return { name: m[1], bday: '' };
   const v = readBday(m[2]);
@@ -205,19 +218,31 @@ export function parseWindow(text: string): { day?: number; offset?: number; time
   return day ? { day, time } : null;
 }
 
-/** Finds a student by first name typed in any grammatical case: "Марка" -> "Марк Петренко", "Олю" -> "Оля". */
-export function matchName<T extends { name: string }>(list: T[], word: string): T | null {
-  const w = norm(word);
-  let best: T | null = null, bestLen = 0, tie = false;
+/** Every student the typed name may mean, best first: the exact full name ("Марія К"), else the first name in any grammatical case
+ *  ("Марка" -> "Марк Петренко", "Олю" -> "Оля") with any further typed words starting the rest of the name ("Марію К" -> "Марія К.").
+ *  More than one result means "ask which". "#12" is student 12 (the answer to that question). */
+export function matchNames<T extends { name: string; id?: number }>(list: T[], word: string): T[] {
+  const w = norm(word).replace(/\s+/g, ' ');
+  const byId = /^#(\d+)$/.exec(w);
+  if (byId) return list.filter((s) => s.id === +byId[1]);
+  const exact = list.filter((s) => norm(s.name).replace(/\s+/g, ' ') === w);
+  if (exact.length) return exact;
+  const [first, ...rest] = w.split(' ');
+  let best: T[] = [], bestLen = 0;
   for (const s of list) {
-    const full = norm(s.name), n = full.split(/\s+/)[0];
-    if (full === w) return s;
+    const parts = norm(s.name).split(/\s+/), n = parts[0];
+    if (rest.some((r, i) => !(parts[i + 1] ?? '').replace(/\.$/, '').startsWith(r.replace(/\.$/, '')))) continue;
     let i = 0;
-    while (i < n.length && i < w.length && n[i] === w[i]) i++;
+    while (i < n.length && i < first.length && n[i] === first[i]) i++;
     if (i < Math.max(2, n.length - 1)) continue;
-    if (i > bestLen) { best = s; bestLen = i; tie = false; } else if (i === bestLen) tie = true;
+    if (i > bestLen) { best = [s]; bestLen = i; } else if (i === bestLen) best.push(s);
   }
-  return tie ? null : best;
+  return best;
+}
+/** The one student the typed name means, or null when there is none or more than one. */
+export function matchName<T extends { name: string; id?: number }>(list: T[], word: string): T | null {
+  const r = matchNames(list, word);
+  return r.length === 1 ? r[0] : null;
 }
 
 /** A taken stretch of time: start in ms, length in minutes. */
@@ -310,6 +335,8 @@ function prepLine(line: string) {
     .replace(/[’`ʼ‘]/g, "'")
     .replace(/скоро буду!?/gi, 'сб')
     .replace(/[()[\]{}]/g, ' ')
+    // "вт/чт 16:00": two days.
+    .replace(/(^|[^\p{L}])(пн|вт|ср|чт|пт|сб|нд)\s*\/\s*(?=(?:пн|вт|ср|чт|пт|сб|нд)(?![\p{L}]))/giu, '$1$2 ')
     .replace(/(?<!\d)\d{1,2}\s*-?\s*(?:й\s*)?клас\S*/gi, ' ')
     .replace(/(\d|грн\.?|₴)\s*\/\s*(?:год|урок|заняття)\S*/gi, '$1')
     .replace(/(\d),(\d)(?=\s*(?:год|г(?![а-яіїєґa-z])))/gi, '$1.$2')

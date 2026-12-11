@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkHours, firstOverlap, freeSlots, hoursOf, ICONS, matchName, okIcon, overlaps, parseDuration, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime, pairNames, parsePair, parseUnpair, readBday, isBday, parseBirthday, parseWindow } from '../src/logic';
+import { checkHours, firstOverlap, freeSlots, hoursOf, ICONS, matchName, matchNames, parseTimetable, okIcon, overlaps, parseDuration, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime, pairNames, parsePair, parseUnpair, readBday, isBday, parseBirthday, parseWindow } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -62,6 +62,29 @@ describe('parsing', () => {
     expect(parsePrice('Марк ціна 500')).toEqual({ name: 'марк', price: 500 });
     expect(parsePaid('Марк заплатив 8')).toEqual({ name: 'марк', n: 8 });
     expect(parsePaid('Соня оплатила за 4')).toEqual({ name: 'соня', n: 4 });
+  });
+  it('day-one fixes: money with spaces, absence in other words, longer names', () => {
+    expect(parsePaid('Марк заплатив 4 000')).toEqual({ name: 'марк', n: 4000 });
+    expect(parsePaid('Марк заплатив 4\u00a0000 грн')).toEqual({ name: 'марк', n: 4000, money: true });
+    expect(parsePaid('Марк заплатив 4к')).toEqual({ name: 'марк', n: 4000, money: true });
+    expect(parsePaid('Марк заплатив 4 тис')).toEqual({ name: 'марк', n: 4000, money: true });
+    expect(parsePaid('Марк заплатив 20 грн')).toEqual({ name: 'марк', n: 20, money: true });
+    expect(parsePaid('Марк заплатив 8 уроків')).toEqual({ name: 'марк', n: 8, lessons: true });
+    expect(parsePaid('Марія К заплатила 3')).toEqual({ name: 'марія к', n: 3 });
+    expect(parseAbsent('завтра я не буду')).toEqual({ offset: 1 });
+    expect(parseAbsent('у мене в пт вихідний')).toEqual({ wd: 5 });
+    expect(parseAbsent('я не працюю в пятницю')).toEqual({ wd: 5 });
+    expect(parseAbsent('Марк завтра вихідний')).toBeNull();
+    expect(parsePair('пара Марія К і Оля')).toEqual(['марія к', 'оля']);
+    expect(parseMove('перенеси Марію К на четвер о 17')).toMatchObject({ name: 'марію к', toDay: 4, time: 1020 });
+    expect(parseTimetable('вт/чт 16:00 Марк 450\nпт 10:00 Оля')!.items[0].slots).toEqual([{ day: 2, time: 960 }, { day: 4, time: 960 }]);
+    const l = [{ id: 1, name: 'Марія К' }, { id: 2, name: 'Марія П' }, { id: 3, name: 'Марк' }, { id: 4, name: 'Марк Петренко' }];
+    expect(matchNames(l, 'Марія').map((x) => x.id)).toEqual([1, 2]);
+    expect(matchNames(l, 'марію п').map((x) => x.id)).toEqual([2]);
+    expect(matchNames(l, 'Марк').map((x) => x.id)).toEqual([3]);
+    expect(matchNames(l, 'Марка').map((x) => x.id)).toEqual([3, 4]);
+    expect(matchNames(l, '#4').map((x) => x.id)).toEqual([4]);
+    expect(matchName(l, 'Марка')).toBeNull();
   });
   it('names in any case', () => {
     const l = [{ name: 'Марк' }, { name: 'Оля' }, { name: 'Соня' }, { name: 'Даня' }];

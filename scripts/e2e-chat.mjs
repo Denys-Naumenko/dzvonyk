@@ -170,20 +170,22 @@ try {
   // 3. Morning digest and 4. evening wrap-up depend on the real Kyiv clock of this run.
   calls = await cron();
   out = textOf(calls, TUTOR);
+  // The greeting follows the hour: «Доброго ранку!» before 12:00, «Добрий день!» or «Добрий вечір!» for a tutor who joined later.
+  const HELLO = /Доброго ранку|Добрий день|Добрий вечір/;
   if (now.h >= 8) {
-    assert.match(out, /Доброго ранку/);
+    assert.match(out, HELLO);
     if (now.h >= 6 && now.h < 23) {
       assert.match(out, /Сьогодні уроків: 1/);
       assert.match(out, new RegExp(`${String(lateHour).padStart(2, '0')}:00 Марк`));
       assert.match(out, /Ще не підтвердили урок: Марк/);
       assert.match(out, /Сьогодні день народження: Ніна 🎂/);
     }
-    const d = calls.find((c) => c.chat_id === TUTOR && /Доброго ранку/.test(c.text));
+    const d = calls.find((c) => c.chat_id === TUTOR && HELLO.test(c.text));
     assert.equal(d.reply_markup.inline_keyboard[0][0].web_app.url, `${base}/app/`);
-    assert.doesNotMatch(textOf(await cron(), TUTOR), /Доброго ранку/, 'once a day');
+    assert.doesNotMatch(textOf(await cron(), TUTOR), HELLO, 'once a day');
     step('morning digest: lessons today, unconfirmed lesson, Mini App button, sent once');
   } else {
-    assert.doesNotMatch(out, /Доброго ранку/, 'no digest before 08:00 Kyiv');
+    assert.doesNotMatch(out, HELLO, 'no digest before 08:00 Kyiv');
     notes.push(`digest content not checked here: Kyiv time ${now.h}:${String(now.mi).padStart(2, '0')} is before 08:00 (test/chat.test.ts checks it at a fixed time)`);
     step('no morning digest before 08:00 Kyiv');
   }

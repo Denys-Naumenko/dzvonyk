@@ -1,4 +1,4 @@
-export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; TG_API?: string; PUBLIC_URL?: string }
+export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; TG_API?: string; PUBLIC_URL?: string; BOT_USERNAME?: string }
 
 export async function tg(env: Env, method: string, body: unknown): Promise<any> {
   const base = env.TG_API ?? 'https://api.telegram.org';
@@ -28,8 +28,41 @@ export type Btn = { text: string; callback_data: string };
 export const kb = (rows: Btn[][]) => ({ inline_keyboard: rows });
 export const b = (text: string, callback_data: string): Btn => ({ text, callback_data });
 
-export function send(env: Env, chat: number, text: string, reply_markup?: unknown) {
-  return tg(env, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
+/** Telegram takes at most 4096 characters per message. */
+export const MAX_TEXT = 4000;
+/** Cuts an HTML text into pieces of at most `max` characters at line ends, so no piece ends inside a tag. Each line of our messages
+ *  closes its own tags. A single line longer than `max` loses its tags and is cut as plain text. */
+export function splitText(text: string, max = MAX_TEXT): string[] {
+  if (text.length <= max) return [text];
+  const out: string[] = [];
+  let cur = '';
+  for (let line of text.split('\n')) {
+    if (line.length > max) {
+      const plain = line.replace(/<[^>]+>/g, '');
+      if (cur) { out.push(cur); cur = ''; }
+      for (let i = 0; i < plain.length; i += max) {
+        // Never cut inside an entity such as &amp;.
+        let piece = plain.slice(i, i + max);
+        const amp = piece.lastIndexOf('&');
+        if (amp > piece.length - 8 && !piece.slice(amp).includes(';') && i + max < plain.length) { piece = piece.slice(0, amp); i -= max - amp; }
+        out.push(piece);
+      }
+      continue;
+    }
+    if (cur && cur.length + 1 + line.length > max) { out.push(cur); cur = ''; }
+    cur = cur ? `${cur}\n${line}` : line;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Sends an HTML message; a long one goes as several messages, the buttons under the last. */
+export async function send(env: Env, chat: number, text: string, reply_markup?: unknown) {
+  const parts = splitText(text);
+  let r: any;
+  for (let i = 0; i < parts.length; i++)
+    r = await tg(env, 'sendMessage', { chat_id: chat, text: parts[i], parse_mode: 'HTML', reply_markup: i === parts.length - 1 ? reply_markup : undefined, link_preview_options: { is_disabled: true } });
+  return r;
 }
 
 export type Cat = 'kytsia' | 'bilyi' | 'kadet' | 'bantyk' | 'spliukh' | 'shpyhun';
@@ -43,7 +76,10 @@ export async function sendCat(env: Env, chat: number, cat: Cat, text: string, re
 }
 
 let botName = '';
+/** The bot's @username for t.me links: BOT_USERNAME if set, otherwise asked once from Telegram. '' when Telegram did not answer:
+ *  never cached, so the next call asks again, and callers say "try again" instead of building a link to someone else's bot. */
 export async function botUsername(env: Env): Promise<string> {
-  if (!botName) botName = (await tg(env, 'getMe', {})).result?.username ?? 'bot';
+  if (env.BOT_USERNAME) return env.BOT_USERNAME;
+  if (!botName) { const u = (await tg(env, 'getMe', {}))?.result?.username; if (typeof u === 'string' && u) botName = u; }
   return botName;
 }

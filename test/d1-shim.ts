@@ -7,13 +7,38 @@ export async function makeDb(): Promise<D1Database> {
   const { readFileSync } = builtin('node:fs');
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  // Workers Free allows 50 D1 queries per invocation; a batch counts as one. `queries` counts the same way.
+  let queries = 0, inBatch = false;
+  const count = () => { if (!inBatch) queries++; };
   const stmt = (sql: string, args: unknown[] = []): any => ({
     bind: (...a: unknown[]) => stmt(sql, a),
-    all: async () => ({ results: db.prepare(sql).all(...args) }),
-    first: async () => db.prepare(sql).get(...args) ?? null,
-    run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
+    all: async () => { count(); return { results: db.prepare(sql).all(...args) }; },
+    first: async () => { count(); return db.prepare(sql).get(...args) ?? null; },
+    run: async () => { count(); const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
   });
-  return { prepare: (sql: string) => stmt(sql), batch: async (list: any[]) => { const out: any[] = []; for (const s of list) out.push(await s.run()); return out; } } as any;
+  const batch = async (list: any[]) => {
+    count();
+    inBatch = true;
+    // Like D1: the whole batch is one transaction, rolled back when a statement fails.
+    db.exec('BEGIN');
+    try {
+      const out: any[] = [];
+      for (const s of list) out.push(await s.run());
+      db.exec('COMMIT');
+      return out;
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { inBatch = false; }
+  };
+  return { prepare: (sql: string) => stmt(sql), batch, exec: (sql: string) => db.exec(sql), __queries: () => queries, __reset: () => { queries = 0; } } as any;
+}
+
+/** D1 queries made through this shim since the last reset. */
+export const queries = (db: D1Database) => (db as any).__queries() as number;
+export const resetQueries = (db: D1Database) => (db as any).__reset();
+/** Runs one invocation and returns how many D1 queries it made. */
+export async function countQueries(db: D1Database, f: () => Promise<unknown>) {
+  resetQueries(db);
+  await f();
+  return queries(db);
 }
 
 export type Call = { method: string; body: any; file?: { name: string; text: string; bytes: Uint8Array } };

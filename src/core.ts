@@ -1,6 +1,6 @@
 // Everything that reads or changes the schedule. The chat and the Mini App both call these.
 import { bdayText, Busy, freeSlots, Hours, hoursOf, isBday, overlaps, plural, toCsv } from './logic';
-import { atDay, dateKey, dayStart, hm, label, minutesOf, parts } from './time';
+import { atDay, DAY_SHORT, dateKey, dayStart, hm, label, minutesOf, parts } from './time';
 import { b, Btn, Cat, Env, esc, kb, send, sendCat } from './tg';
 
 export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null; hours: string | null };
@@ -94,13 +94,15 @@ export const lessonsOfStudent = (env: Env, studentId: number, now: number) =>
       WHERE x.pair IS NOT NULL AND o.pair = x.pair AND o.start_ts = x.start_ts AND o.status = 'planned' AND o.id != x.id ORDER BY o.student_id)) mates
     FROM (${LESSON} WHERE l.student_id = ? AND l.status = 'planned' AND l.start_ts > ? ORDER BY l.start_ts LIMIT 8) x`, studentId, now);
 /** Pending moves; `sname` is "Марк і Оля" for a pair lesson. */
-export const pendingMoves = (env: Env, tutorId: number) =>
-  all<{ id: number; lesson_id: number; new_ts: number; by: string; sname: string; icon: string; start_ts: number; student_id: number; dur: number; pair: number | null }>(env,
-    `SELECT m.id, m.lesson_id, m.new_ts, m.by, COALESCE((SELECT GROUP_CONCAT(n, ' і ') FROM (SELECT s2.name n FROM lessons o JOIN students s2 ON s2.id = o.student_id
+export type Move = { id: number; tid: number; lesson_id: number; new_ts: number; by: string; sname: string; icon: string; start_ts: number; student_id: number; dur: number; pair: number | null };
+/** Pending moves of several tutors in one query. */
+export const pendingMovesOf = (env: Env, tutorIds: number[]) => (tutorIds.length ? all<Move>(env,
+    `SELECT m.id, l.tutor_id tid, m.lesson_id, m.new_ts, m.by, COALESCE((SELECT GROUP_CONCAT(n, ' і ') FROM (SELECT s2.name n FROM lessons o JOIN students s2 ON s2.id = o.student_id
         WHERE l.pair IS NOT NULL AND o.pair = l.pair AND o.start_ts = l.start_ts AND o.status = 'planned' ORDER BY o.student_id)), s.name) sname,
        COALESCE(s.icon, '') icon, l.start_ts, l.student_id, ${LDUR} dur, l.pair
      FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
-     WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned'`, tutorId);
+     WHERE l.tutor_id IN (${tutorIds.map(Number).join(',')}) AND m.status = 'pending' AND l.status = 'planned'`) : Promise.resolve([] as Move[]));
+export const pendingMoves = (env: Env, tutorId: number) => pendingMovesOf(env, [tutorId]);
 export const isContact = async (env: Env, tgId: number, studentId: number) =>
   !!(await one(env, 'SELECT 1 x FROM contacts WHERE tg_id = ? AND student_id = ?', tgId, studentId));
 
@@ -109,60 +111,93 @@ export async function notifyStudent(env: Env, studentId: number, text: string, m
   for (const c of ids) await (cat ? sendCat(env, c.tg_id, cat, text, markup) : send(env, c.tg_id, text, markup));
   return ids.length;
 }
+/** Telegram ids of the families of many students in one query: student id -> chat ids. */
+export async function contactsOf(env: Env, studentIds: number[]): Promise<Map<number, number[]>> {
+  const out = new Map<number, number[]>();
+  const ids = [...new Set(studentIds.filter((x) => Number.isInteger(x)))];
+  if (!ids.length) return out;
+  for (const r of await all<{ tg_id: number; student_id: number }>(env, `SELECT tg_id, student_id FROM contacts WHERE student_id IN (${ids.join(',')})`))
+    out.set(r.student_id, [...(out.get(r.student_id) ?? []), r.tg_id]);
+  return out;
+}
+/** Like notifyStudent, with the contacts already loaded by contactsOf. */
+export async function notifyFrom(env: Env, contacts: Map<number, number[]>, studentId: number, text: string, markup?: unknown, cat?: Cat) {
+  const ids = contacts.get(studentId) ?? [];
+  for (const id of ids) await (cat ? sendCat(env, id, cat, text, markup) : send(env, id, text, markup));
+  return ids.length;
+}
 /** " Урок у парі, з тобою буде Оля." for a member of a pair lesson, nothing otherwise. Only first names of the others. */
 const withMates = (l: { student_id: number }, rows: { student_id: number; sname: string }[]) => {
   const o = rows.filter((x) => x.student_id !== l.student_id);
   return o.length ? ` Урок у парі, з тобою буде ${esc(o.map((x) => firstName(x.sname)).join(', '))}.` : '';
 };
 
+/** "вт 16:00, чт 17:30" from weekly rows already ordered by weekday. */
+export const schedOf = (r: { weekday: number; time_min: number }[]) => r.map((x) => `${DAY_SHORT[x.weekday]} ${hm(x.time_min)}`).join(', ');
 export async function schedText(env: Env, studentId: number) {
-  const r = await regularOf(env, studentId);
-  const days = ['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
-  return r.map((x) => `${days[x.weekday]} ${hm(x.time_min)}`).join(', ');
+  return schedOf(await regularOf(env, studentId));
 }
 
-/** Creates the concrete lessons of the next 14 days from the weekly schedule. Safe to repeat. Members of a pair get the pair key. */
-export async function materialize(env: Env, now: number, tutorId?: number) {
+/** Creates the concrete lessons of the next 14 days from the weekly schedule. Safe to repeat. Members of a pair get the pair key.
+ *  `fromDay` > 0 only fills the last days of the horizon (the cron does that on most runs). */
+export async function materialize(env: Env, now: number, tutorId?: number, fromDay = 0) {
   const rows = await all<{ student_id: number; tutor_id: number; weekday: number; time_min: number; dur: number; pk: number | null }>(env,
     `SELECT r.student_id, s.tutor_id, r.weekday, r.time_min, COALESCE(s.dur, t.dur) dur, CASE WHEN s.pair IS NOT NULL THEN MIN(s.id, s.pair) END pk
      FROM regular r JOIN students s ON s.id = r.student_id JOIN tutors t ON t.id = s.tutor_id
      WHERE s.active = 1 ${tutorId ? 'AND s.tutor_id = ?' : ''}`, ...(tutorId ? [tutorId] : []));
   const stmts: D1PreparedStatement[] = [];
-  for (let n = 0; n < 14; n++) {
+  for (let n = fromDay; n < 14; n++) {
     const ds = dayStart(now, n), wd = parts(ds).wd;
     for (const r of rows) {
+      if (r.weekday !== wd) continue;
       const ts = atDay(ds, r.time_min);
-      if (r.weekday === wd && ts > now)
-        stmts.push(env.DB.prepare('INSERT OR IGNORE INTO lessons(tutor_id, student_id, origin_ts, start_ts, dur, pair) VALUES(?,?,?,?,?,?)').bind(r.tutor_id, r.student_id, ts, ts, r.dur, r.pk));
+      if (ts > now) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO lessons(tutor_id, student_id, origin_ts, start_ts, dur, pair) VALUES(?,?,?,?,?,?)').bind(r.tutor_id, r.student_id, ts, ts, r.dur, r.pk));
     }
   }
   if (stmts.length) await env.DB.batch(stmts);
 }
 
+/** A taken stretch with where it comes from: `lid` a planned lesson, `mlid` the lesson a pending move belongs to, `pk`/`lst` its pair key and start. */
+export type BusyRow = Busy & { lid: number | null; mlid: number | null; pk: number | null; lst: number | null };
+/** The lesson to leave out of a busy check: itself and the other half of it when it is a pair lesson. */
+export type Except = { id: number; pair: number | null; start_ts: number } | null;
+const isOf = (x: BusyRow, e: Except) => {
+  if (!e) return false;
+  const id = x.lid ?? x.mlid;
+  return id === e.id || (!!e.pair && x.pk === e.pair && x.lst === e.start_ts);
+};
+/** Busy rows minus everything that belongs to the lesson `e`. */
+export const busyExcept = (busy: BusyRow[], e: Except) => (e ? busy.filter((x) => !isOf(x, e)) : busy);
+
 /** Planned lessons, hours already offered to someone and windows a family took, each with its real length. Nobody else can take these.
- *  `exceptLesson` leaves out that lesson, and the other half of it when it is a pair lesson. */
-export async function busyOf(env: Env, tutorId: number, from: number, to: number, exceptLesson = 0): Promise<Busy[]> {
-  const ex = (exceptLesson ? await sameLesson(env, exceptLesson) : [0]).join(',') || '0';
-  const l = await all<Busy>(env, `SELECT l.start_ts ts, ${LDUR} dur FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
-    WHERE l.tutor_id = ? AND l.status = 'planned' AND l.id NOT IN (${ex}) AND l.start_ts >= ? AND l.start_ts < ?`, tutorId, from - MAX_DUR, to);
-  const m = await all<Busy>(env, `SELECT m.new_ts ts, ${LDUR} dur FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
-    WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned' AND m.lesson_id NOT IN (${ex})`, tutorId);
-  const o = await all<Busy>(env, `SELECT ts, dur FROM offers WHERE tutor_id = ? AND status = 'claimed' AND kind = 'extra' AND ts >= ? AND ts < ?`, tutorId, from - MAX_DUR, to);
-  return [...l, ...m, ...o];
+ *  One query. `except` leaves out that lesson, and the other half of it when it is a pair lesson. */
+export async function busyOf(env: Env, tutorId: number, from: number, to: number, except: Except = null): Promise<BusyRow[]> {
+  const rows = await all<BusyRow>(env, `SELECT l.start_ts ts, ${LDUR} dur, l.id lid, NULL mlid, l.pair pk, l.start_ts lst FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
+      WHERE l.tutor_id = ? AND l.status = 'planned' AND l.start_ts >= ? AND l.start_ts < ?
+    UNION ALL
+    SELECT m.new_ts ts, ${LDUR} dur, NULL lid, m.lesson_id mlid, l.pair pk, l.start_ts lst FROM moves m JOIN lessons l ON l.id = m.lesson_id JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
+      WHERE l.tutor_id = ? AND m.status = 'pending' AND l.status = 'planned'
+    UNION ALL
+    SELECT ts, dur, NULL lid, NULL mlid, NULL pk, NULL lst FROM offers WHERE tutor_id = ? AND status = 'claimed' AND kind = 'extra' AND ts >= ? AND ts < ?`,
+  tutorId, from - MAX_DUR, to, tutorId, tutorId, from - MAX_DUR, to);
+  return busyExcept(rows, except);
 }
 
-/** Free start times for a lesson of `dur` minutes (the tutor's default if not given), inside each weekday's working hours. */
-export async function freeFor(env: Env, t: Tutor, now: number, days = 7, exceptLesson = 0, skipDay = 0, dur = t.dur): Promise<number[]> {
-  const from = dayStart(now, 0), to = dayStart(now, days);
-  const busy = await busyOf(env, t.id, from, to, exceptLesson);
-  const hours = hoursOfTutor(t);
+/** Free start times from already loaded busy rows (see freeFor). No I/O. */
+export function freeFrom(t: Tutor, now: number, busy: BusyRow[], days = 7, except: Except = null, skipDay = 0, dur = t.dur): number[] {
+  const hours = hoursOfTutor(t), b = busyExcept(busy, except);
   const out: number[] = [];
   for (let n = 0; n < days; n++) {
     const ds = dayStart(now, n), h = hours[parts(ds).wd];
     if (ds === skipDay || !h) continue;
-    out.push(...freeSlots({ dayStart: ds, workStart: h[0], workEnd: h[1], dur, busy, now, step: dur >= 60 ? 60 : 30 }));
+    out.push(...freeSlots({ dayStart: ds, workStart: h[0], workEnd: h[1], dur, busy: b, now, step: dur >= 60 ? 60 : 30 }));
   }
   return out;
+}
+
+/** Free start times for a lesson of `dur` minutes (the tutor's default if not given), inside each weekday's working hours. */
+export async function freeFor(env: Env, t: Tutor, now: number, days = 7, except: Except = null, skipDay = 0, dur = t.dur): Promise<number[]> {
+  return freeFrom(t, now, await busyOf(env, t.id, dayStart(now, 0), dayStart(now, days)), days, except, skipDay, dur);
 }
 
 /** Planned lessons of a tutor with their lengths, except one lesson (both halves of a pair). Used to re-check a move when it is accepted. */
@@ -200,18 +235,23 @@ export async function markAbsent(env: Env, t: Tutor, ds: number, now: number): P
   const ls = await lessonsOfTutor(env, t.id, Math.max(ds, now), dayStart(ds, 1));
   if (!ls.length) return 'На цей день уроків уже нема.';
   await run(env, `UPDATE lessons SET absent = 1 WHERE tutor_id = ? AND id IN (${ls.map((l) => l.id).join(',')})`, t.id);
+  // Everything is loaded once: the busy hours of the next 10 days and every family of that day.
+  const busy = await busyOf(env, t.id, dayStart(now, 0), dayStart(now, 10));
+  const contacts = await contactsOf(env, ls.map((l) => l.student_id));
   const reached: string[] = [], missed: string[] = [], pairs: string[] = [];
   for (const g of collapse(ls)) {
     if (g.members.length > 1) {
       for (const l of g.members)
-        await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок у парі не відбудеться і в оплату не рахується. Новий час запропонує репетитор.`);
+        await notifyFrom(env, contacts, l.student_id, `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок у парі не відбудеться і в оплату не рахується. Новий час запропонує репетитор.`);
       pairs.push(esc(g.sname));
       continue;
     }
     const l = g;
-    const free = await freeFor(env, t, now, 10, l.id, ds, l.dur);
-    const n = await notifyStudent(env, l.student_id,
-      `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Обери інший день:`, dayButtons(l.id, free));
+    const free = freeFrom(t, now, busy, 10, l, ds, l.dur);
+    const n = await notifyFrom(env, contacts, l.student_id, free.length
+      ? `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Обери інший день:`
+      : `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Вільних годин найближчим часом нема, новий час запропонує репетитор.`,
+    free.length ? dayButtons(l.id, free) : undefined);
     (n ? reached : missed).push(esc(l.sname));
   }
   return [
@@ -289,9 +329,9 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
   if (newTs <= now) return { ok: false, msg: 'Цей час уже минув.' };
   if (by === 'student' && !l.absent && l.start_ts - now < t.deadline_h * H)
     return { ok: false, msg: `До уроку менше ніж ${t.deadline_h} год, самому переносити вже запізно. Напиши репетитору напряму.` };
-  const busy = await busyOf(env, t.id, newTs - 4 * H, newTs + 4 * H, l.id);
+  const busy = await busyOf(env, t.id, newTs - 4 * H, newTs + 4 * H, l);
   if (busy.some((x) => overlaps(x.ts, x.dur, newTs, l.dur))) return { ok: false, msg: `На ${label(newTs)} уже зайнято. Обери інший час.` };
-  if (by === 'student' && !(await freeFor(env, t, now, 14, l.id, 0, l.dur)).includes(newTs)) return { ok: false, msg: 'Цей час недоступний. Обери один із запропонованих.' };
+  if (by === 'student' && !(await freeFor(env, t, now, 14, l, 0, l.dur)).includes(newTs)) return { ok: false, msg: 'Цей час недоступний. Обери один із запропонованих.' };
   const ids = sib.map((x) => x.id).join(',');
   await run(env, `UPDATE moves SET status = 'declined' WHERE lesson_id IN (${ids}) AND status = 'pending'`);
   const mv = await run(env, 'INSERT INTO moves(lesson_id, new_ts, by, created) VALUES(?,?,?,?)', l.id, newTs, by, now);
@@ -405,7 +445,8 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
     for (const x of sib) await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: урок ${label(l.start_ts)} скасовано репетитором. В оплату він не рахується.`);
     return { ok: true, ts: l.start_ts, msg: `Скасував урок ${esc(sib.map((x) => x.sname).join(' і '))} ${label(l.start_ts)}.` };
   }
-  const late = l.start_ts - now < t.deadline_h * H;
+  // On a day the tutor is away nothing is charged, so a late cancel there asks nothing.
+  const late = !l.absent && l.start_ts - now < t.deadline_h * H;
   const keys: Btn[][] = late ? [[b('Рахувати', `late:${l.id}:1`), b('Не рахувати', `late:${l.id}:0`)]] : [];
   keys.push([b('Запропонувати вікно', `wo:${l.start_ts / 60000}`)]);
   await send(env, t.id, `<b>${esc(l.sname)}</b> скасував урок ${label(l.start_ts)}.${late ? ` Це менше ніж за ${t.deadline_h} год. Рахувати його в оплату?` : ' Час звільнився, можна запропонувати його іншим.'}`, kb(keys));
@@ -449,11 +490,31 @@ export async function holdWithOne(env: Env, lessonId: number, tutorId: number, n
   return { ok: true, msg, markup: late ? kb([[b('Рахувати', `late:${l.id}:1`), b('Не рахувати', `late:${l.id}:0`)]]) : undefined };
 }
 
-export async function pay(env: Env, studentId: number, n: number) {
-  await env.DB.batch([
-    env.DB.prepare('UPDATE students SET balance = balance + ? WHERE id = ?').bind(n, studentId),
-    env.DB.prepare('INSERT INTO payments(student_id, n, ts) VALUES(?,?,?)').bind(studentId, n, Date.now()),
-  ]);
+/** A balance change and its row in the payment history, in one transaction. A correction is marked kind = 'fix'; on a database
+ *  that has no payments.kind column yet (before the migration) the row is written without the mark. */
+async function payBatch(env: Env, studentId: number, kind: 'fix' | null, rowSql: (withKind: boolean) => D1PreparedStatement, after: D1PreparedStatement[] = [], before: D1PreparedStatement[] = []) {
+  if (!kind) return env.DB.batch([...before, rowSql(false), ...after]);
+  try { return await env.DB.batch([...before, rowSql(true), ...after]); } catch (e) {
+    if (!/kind/i.test(String(e))) throw e;
+    return env.DB.batch([...before, rowSql(false), ...after]);
+  }
+}
+
+export async function pay(env: Env, studentId: number, n: number, kind: 'fix' | null = null) {
+  const ts = Date.now();
+  await payBatch(env, studentId, kind,
+    (k) => (k ? env.DB.prepare('INSERT INTO payments(student_id, n, ts, kind) VALUES(?,?,?,?)').bind(studentId, n, ts, kind) : env.DB.prepare('INSERT INTO payments(student_id, n, ts) VALUES(?,?,?)').bind(studentId, n, ts)),
+    [], [env.DB.prepare('UPDATE students SET balance = balance + ? WHERE id = ?').bind(n, studentId)]);
+  return (await getStudent(env, studentId))!;
+}
+
+/** «Марк баланс 5»: sets the balance and writes the difference into the history as a correction. */
+export async function setBalance(env: Env, studentId: number, to: number) {
+  const ts = Date.now();
+  // The row is computed from the old balance inside the same transaction, before the balance changes.
+  await payBatch(env, studentId, 'fix',
+    (k) => env.DB.prepare(`INSERT INTO payments(student_id, n, ts${k ? ', kind' : ''}) SELECT id, ? - balance, ?${k ? ", 'fix'" : ''} FROM students WHERE id = ? AND balance != ?`).bind(to, ts, studentId, to),
+    [env.DB.prepare('UPDATE students SET balance = ? WHERE id = ?').bind(to, studentId)]);
   return (await getStudent(env, studentId))!;
 }
 
@@ -479,10 +540,11 @@ export async function monthMoney(env: Env, tutorId: number, from: number) {
 
 const durMark = (l: Lesson, t: Tutor) => (l.dur !== t.dur ? `, ${l.dur} хв` : '');
 
-export async function todayText(env: Env, t: Tutor, now: number) {
-  const ls = collapse(notOver(await lessonsOfTutor(env, t.id, now - MAX_DUR, dayStart(now, 1)), now));
+/** Today's lessons (`pre` when the caller already loaded them and the pending moves). */
+export async function todayText(env: Env, t: Tutor, now: number, pre?: { ls: Lesson[]; moves: Move[] }) {
+  const ls = collapse(notOver(pre ? pre.ls : await lessonsOfTutor(env, t.id, now - MAX_DUR, dayStart(now, 1)), now));
   if (!ls.length) return 'Сьогодні уроків більше нема.';
-  const mv = await pendingMoves(env, t.id);
+  const mv = pre ? pre.moves : await pendingMoves(env, t.id);
   const ids = (g: Group) => g.members.map((m) => m.id);
   return `<b>Сьогодні уроків: ${ls.length}</b>\n` + ls.map((l) =>
     `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${mv.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
@@ -505,87 +567,195 @@ export async function weekText(env: Env, t: Tutor, now: number) {
   return out.join('\n');
 }
 
+// ---------- The cron ----------
+// Workers Free allows 50 D1 queries and 50 outgoing requests per invocation. The cron works set-based: every step is one or two
+// queries for ALL tutors together, so its D1 cost does not grow with the number of tutors (about 20 at most). Telegram messages
+// are the part that grows, so one run sends at most CRON_TG of them. What does not fit waits for the next run (10 minutes later)
+// and is never dropped: its flag (r1, r24, last_digest, wrap) is set only when the message is actually sent.
+
+/** Telegram messages one cron run may send. */
+export const CRON_TG = 40;
+type Budget = { left: number };
+/** Minutes after Kyiv midnight when the evening wrap-up goes out. */
+export const WRAP_AT = 20 * 60 + 30;
+
 /** Runs every 10 minutes: new lessons, finished lessons, reminders, morning digest, evening wrap-up. */
 export async function cron(env: Env, now: number) {
-  await materialize(env, now);
-  await run(env, "UPDATE moves SET status = 'declined' WHERE status = 'pending' AND (new_ts < ? OR lesson_id IN (SELECT id FROM lessons WHERE status != 'planned' OR start_ts < ?))", now, now);
-  // A window that is not taken goes away when its time comes.
-  await run(env, "UPDATE offers SET status = 'closed' WHERE status IN ('open', 'claimed') AND ts < ?", now);
-  const tutors = await all<Tutor>(env, 'SELECT * FROM tutors');
-  // One tutor's failure must not stop reminders for the others.
-  for (const t of tutors) try { await cronTutor(env, t, now); } catch (e) { console.log('cron failed for tutor', t.id, String(e)); }
+  const budget: Budget = { left: CRON_TG };
+  // One step failing must not stop the others (or other tutors' reminders).
+  const step = async (name: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.log('cron step failed', name, String(e)); } };
+  await step('materialize', async () => {
+    // The whole 14-day horizon once a Kyiv day, otherwise only the days that just entered it.
+    const first = await run(env, "INSERT INTO kv(k, v) VALUES('mat', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE kv.v != excluded.v", dateKey(now));
+    await materialize(env, now, undefined, first.meta.changes ? 0 : 12);
+  });
+  await step('moves', () => expireMoves(env, now, budget));
+  await step('cleanup', () => env.DB.batch([
+    // A window that is not taken goes away when its time comes.
+    env.DB.prepare("UPDATE offers SET status = 'closed' WHERE status IN ('open', 'claimed') AND ts < ?").bind(now),
+    // Double-tap guards are needed for a few seconds; two days is plenty.
+    env.DB.prepare("DELETE FROM kv WHERE k LIKE 'tap:%' AND CAST(v AS INTEGER) < ?").bind(now - 48 * H),
+  ]));
+  await step('finish', () => finishLessons(env, now));
+  await step('remind', () => remindAll(env, now, budget));
+  await step('digest', () => morningAndEvening(env, now, budget));
 }
 
-async function cronTutor(env: Env, t: Tutor, now: number) {
-  {
-    // A lesson is over when its own length has passed. Each row of a pair lesson is charged by its member's payment mode.
-    const done = await all<{ id: number; student_id: number; absent: number }>(env,
-      `SELECT l.id, l.student_id, l.absent FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
-       WHERE l.tutor_id = ? AND l.status = 'planned' AND l.start_ts + ${LDUR} * 60000 < ? ORDER BY l.start_ts, l.student_id`, t.id, now);
-    for (const l of done) {
-      if (l.absent) { await run(env, "UPDATE lessons SET status = 'cancelled' WHERE id = ? AND status = 'planned'", l.id); continue; }
-      const upd = await run(env, "UPDATE lessons SET status = 'done' WHERE id = ? AND status = 'planned'", l.id);
-      if (upd.meta.changes) await bill(env, l.id, -1);
-    }
-    const soon = await lessonsOfTutor(env, t.id, now, now + 24 * H);
-    const key = (l: Lesson) => (l.pair ? `${l.pair}:${l.start_ts}` : `l${l.id}`);
-    const movedIds = new Set((await pendingMoves(env, t.id)).map((m) => m.lesson_id));
-    const asked = new Set(soon.filter((l) => movedIds.has(l.id)).map(key));
-    for (const l of soon) {
-      if (l.absent) continue;
-      const left = l.start_ts - now;
-      const mates = soon.filter((x) => key(x) === key(l));
-      const inPair = mates.length > 1;
-      if (left <= 65 * 60000 && !l.r1) {
-        await run(env, 'UPDATE lessons SET r1 = 1, r24 = 1 WHERE id = ?', l.id);
-        await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: через годину урок, ${label(l.start_ts)}.${withMates(l, mates)}`);
-      } else if (left > 2 * H && !l.r24 && t.remind_day && !asked.has(key(l))) {
-        await run(env, 'UPDATE lessons SET r24 = 1 WHERE id = ?', l.id);
-        const keys = [b('Буду', `ok:${l.id}`)];
-        // A member of a pair cannot move the shared lesson alone, only say they cannot come.
-        if (inPair) keys.push(b('Не зможу', `nz:${l.id}`));
-        else if (left >= t.deadline_h * H) keys.push(b('Перенести', `mv:${l.id}`));
-        await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: нагадую про урок ${label(l.start_ts)}.${withMates(l, mates)} Білий стежить. Будеш?`, kb([keys]), 'bilyi');
-      }
-    }
-    const p = parts(now), dkey = dateKey(now);
-    if (p.h >= 8 && t.last_digest !== dkey) {
-      await run(env, 'UPDATE tutors SET last_digest = ? WHERE id = ?', dkey, t.id);
-      const d = await digest(env, t, now);
-      if (d) await send(env, t.id, d.text, d.markup);
-    }
-    // The evening wrap-up is remembered in kv: the tutors table has no column for it.
-    if (p.h * 60 + p.mi >= WRAP_AT) {
-      const seen = await one<{ v: string }>(env, 'SELECT v FROM kv WHERE k = ?', `wrap:${t.id}`);
-      if (seen?.v !== dkey) {
-        await run(env, 'INSERT OR REPLACE INTO kv(k, v) VALUES(?, ?)', `wrap:${t.id}`, dkey);
-        const w = await wrapUp(env, t, now);
-        if (w) await send(env, t.id, w.text, w.markup);
-      }
+/** Pending moves whose time passed or whose lesson is gone are closed, and whoever asked is told. */
+async function expireMoves(env: Env, now: number, budget: Budget) {
+  const rows = await all<{ id: number; by: string; new_ts: number; tutor_id: number | null; student_id: number | null; start_ts: number | null; status: string | null; sname: string | null }>(env,
+    `SELECT m.id, m.by, m.new_ts, l.tutor_id, l.student_id, l.start_ts, l.status, s.name sname FROM moves m LEFT JOIN lessons l ON l.id = m.lesson_id LEFT JOIN students s ON s.id = l.student_id
+     WHERE m.status = 'pending' AND (m.new_ts < ? OR l.status != 'planned' OR l.start_ts < ?)`, now, now);
+  if (!rows.length) return;
+  const closed = new Set((await all<{ id: number }>(env, `UPDATE moves SET status = 'declined' WHERE status = 'pending' AND id IN (${rows.map((r) => r.id).join(',')}) RETURNING id`)).map((r) => r.id));
+  // A lesson that was cancelled took its request with it; nobody needs a second message about that.
+  const tell = rows.filter((r) => closed.has(r.id) && r.student_id && r.status !== 'cancelled');
+  const contacts = await contactsOf(env, tell.filter((r) => r.by === 'student').map((r) => r.student_id!));
+  for (const r of tell) {
+    const what = `перенести урок ${label(r.start_ts!)} на ${label(r.new_ts)}`;
+    if (r.by === 'student') {
+      if (budget.left < (contacts.get(r.student_id!)?.length ?? 0)) continue;
+      budget.left -= await notifyFrom(env, contacts, r.student_id!, `<b>${esc(r.sname ?? '')}</b>: запит ${what} закрито, репетитор не встиг відповісти. Урок лишився на своєму часі.`);
+    } else if (budget.left > 0) {
+      budget.left--;
+      await send(env, r.tutor_id!, `<b>${esc(r.sname ?? '')}</b>: на твою пропозицію ${what} ніхто не відповів вчасно. Урок лишився на своєму часі.`);
     }
   }
 }
 
-/** Minutes after Kyiv midnight when the evening wrap-up goes out. */
-export const WRAP_AT = 20 * 60 + 30;
+/** Lessons whose own length has passed: charged once (both rows of a pair by their payment mode), or cancelled when the tutor was away.
+ *  One select and one batch for all tutors. Each charge is conditional on the lesson still being planned, inside the same transaction
+ *  as the status change, so an undo or a no-show tapped at the same moment cannot charge twice. */
+async function finishLessons(env: Env, now: number) {
+  const done = await all<{ id: number; student_id: number; absent: number; pair: number | null; start_ts: number; sp: number | null; mode: string | null }>(env,
+    `SELECT l.id, l.student_id, l.absent, l.pair, l.start_ts, s.pair sp, s.pair_mode mode FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
+     WHERE l.status = 'planned' AND l.start_ts + ${LDUR} * 60000 < ? ORDER BY l.start_ts, l.student_id`, now);
+  if (!done.length) return;
+  const P = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a);
+  const stmts: D1PreparedStatement[] = [];
+  for (const l of done) {
+    if (l.absent) { stmts.push(P("UPDATE lessons SET status = 'cancelled' WHERE id = ? AND status = 'planned'", l.id)); continue; }
+    const payer = accountId({ id: l.student_id, pair: l.sp, pair_mode: l.mode });
+    const still = "EXISTS (SELECT 1 FROM lessons WHERE id = ? AND status = 'planned')";
+    stmts.push(payer !== l.student_id && l.pair
+      ? P(`UPDATE students SET balance = balance - 1 WHERE id = ? AND ${still} AND NOT EXISTS (SELECT 1 FROM lessons o WHERE o.pair = ? AND o.start_ts = ? AND o.id != ? AND o.status IN ('done', 'noshow'))`,
+        payer, l.id, l.pair, l.start_ts, l.id)
+      : P(`UPDATE students SET balance = balance - 1 WHERE id = ? AND ${still}`, payer, l.id));
+    stmts.push(P("UPDATE lessons SET status = 'done' WHERE id = ? AND status = 'planned'", l.id));
+  }
+  await env.DB.batch(stmts);
+}
+
+/** " Урок у парі, з тобою буде Оля." from the names of the others. */
+const matesText = (names: string[]) => (names.length ? ` Урок у парі, з тобою буде ${esc(names.map(firstName).join(', '))}.` : '');
+/** "через годину" or "через 20 хв": the hour reminder also goes out for a lesson moved or added less than an hour ahead. */
+export const soonText = (left: number) => (left > 50 * 60000 ? 'через годину' : `через ${Math.max(1, Math.round(left / 60000))} хв`);
+
+/** The day-before and the hour-before reminders of every tutor: one select, one contacts query, one batch for the flags. */
+async function remindAll(env: Env, now: number, budget: Budget) {
+  const due = await all<{ id: number; student_id: number; start_ts: number; r1: number; sname: string; deadline_h: number; mates: string | null }>(env,
+    `SELECT l.id, l.student_id, l.start_ts, l.r1, s.name sname, t.deadline_h,
+       (SELECT GROUP_CONCAT(n, char(31)) FROM (SELECT s2.name n FROM lessons o JOIN students s2 ON s2.id = o.student_id
+         WHERE l.pair IS NOT NULL AND o.pair = l.pair AND o.start_ts = l.start_ts AND o.status = 'planned' AND o.id != l.id ORDER BY o.student_id)) mates
+     FROM lessons l JOIN students s ON s.id = l.student_id JOIN tutors t ON t.id = l.tutor_id
+     WHERE l.status = 'planned' AND l.absent = 0 AND l.start_ts >= ? AND l.start_ts < ?
+       AND ((l.start_ts - ? <= ? AND l.r1 = 0)
+         OR (l.start_ts - ? > ? AND l.r24 = 0 AND t.remind_day = 1 AND NOT EXISTS (SELECT 1 FROM moves m JOIN lessons o ON o.id = m.lesson_id
+               WHERE m.status = 'pending' AND o.status = 'planned' AND (o.id = l.id OR (l.pair IS NOT NULL AND o.pair = l.pair AND o.start_ts = l.start_ts)))))
+     ORDER BY l.start_ts, l.student_id`, now, now + 24 * H, now, 65 * 60000, now, 2 * H);
+  if (!due.length) return;
+  const contacts = await contactsOf(env, due.map((l) => l.student_id));
+  // Soonest first; what does not fit into this run's messages keeps its flag unset and goes out in the next run.
+  const go: typeof due = [];
+  for (const l of due) {
+    const cost = contacts.get(l.student_id)?.length ?? 0;
+    if (cost > budget.left) break;
+    budget.left -= cost;
+    go.push(l);
+  }
+  const hour = (l: (typeof due)[number]) => l.start_ts - now <= 65 * 60000 && !l.r1;
+  const r1 = go.filter(hour).map((l) => l.id), r24 = go.filter((l) => !hour(l)).map((l) => l.id);
+  const stmts = [
+    ...(r1.length ? [env.DB.prepare(`UPDATE lessons SET r1 = 1, r24 = 1 WHERE id IN (${r1.join(',')})`)] : []),
+    ...(r24.length ? [env.DB.prepare(`UPDATE lessons SET r24 = 1 WHERE id IN (${r24.join(',')})`)] : []),
+  ];
+  if (stmts.length) await env.DB.batch(stmts);
+  for (const l of go) {
+    const left = l.start_ts - now, names = l.mates ? l.mates.split('\u001f') : [];
+    if (hour(l)) { await notifyFrom(env, contacts, l.student_id, `<b>${esc(l.sname)}</b>: ${soonText(left)} урок, ${label(l.start_ts)}.${matesText(names)}`); continue; }
+    const keys = [b('Буду', `ok:${l.id}`)];
+    // A member of a pair cannot move the shared lesson alone, only say they cannot come.
+    if (names.length) keys.push(b('Не зможу', `nz:${l.id}`));
+    else if (left >= l.deadline_h * H) keys.push(b('Перенести', `mv:${l.id}`));
+    await notifyFrom(env, contacts, l.student_id, `<b>${esc(l.sname)}</b>: нагадую про урок ${label(l.start_ts)}.${matesText(names)} Білий стежить. Будеш?`, kb([keys]), 'bilyi');
+  }
+}
+
+/** Morning digests after 08:00 and evening wrap-ups after 20:30, for as many tutors as this run's messages allow.
+ *  The order rotates daily, so the same tutors are not always the last ones on a busy morning. */
+async function morningAndEvening(env: Env, now: number, budget: Budget) {
+  const p = parts(now), dkey = dateKey(now), dg = p.h >= 8 ? 1 : 0, wr = p.h * 60 + p.mi >= WRAP_AT ? 1 : 0;
+  if ((!dg && !wr) || budget.left <= 0) return;
+  const rot = Math.floor(dayStart(now) / 86400000) % 997;
+  const DG = "(? AND (t.last_digest IS NULL OR t.last_digest != ?))", WR = "(? AND NOT EXISTS (SELECT 1 FROM kv WHERE k = 'wrap:' || t.id AND v = ?))";
+  const due = await all<Tutor & { dg: number; wr: number }>(env,
+    `SELECT t.*, ${DG} dg, ${WR} wr FROM tutors t WHERE ${DG} OR ${WR} ORDER BY (t.id % 997 + ?) % 997, t.id LIMIT ?`,
+    dg, dkey, wr, dkey, dg, dkey, wr, dkey, rot, budget.left);
+  const pick: typeof due = [];
+  for (const t of due) {
+    const cost = (t.dg ? 1 : 0) + (t.wr ? 1 : 0);
+    if (cost > budget.left) break;
+    budget.left -= cost;
+    pick.push(t);
+  }
+  const D = pick.filter((t) => t.dg), W = pick.filter((t) => t.wr);
+  if (!D.length && !W.length) return;
+  await env.DB.batch([
+    ...(D.length ? [env.DB.prepare(`UPDATE tutors SET last_digest = ? WHERE id IN (${D.map((t) => t.id).join(',')})`).bind(dkey)] : []),
+    ...W.map((t) => env.DB.prepare('INSERT OR REPLACE INTO kv(k, v) VALUES(?, ?)').bind(`wrap:${t.id}`, dkey)),
+  ]);
+  if (D.length) {
+    const data = await digestData(env, D.map((t) => t.id), now);
+    for (const t of D) { const d = digestText(env, t, now, data); if (d) await send(env, t.id, d.text, d.markup); }
+  }
+  if (W.length) {
+    const rows = await wrapRows(env, W.map((t) => t.id), now);
+    for (const t of W) { const w = wrapText(rows.filter((l) => l.tutor_id === t.id).slice(0, 30)); if (w) await send(env, t.id, w.text, w.markup); }
+  }
+}
+
 const appButton = (env: Env, text: string) => (env.PUBLIC_URL ? { inline_keyboard: [[{ text, web_app: { url: `${env.PUBLIC_URL}/app/` } }]] } : undefined);
 
 /** Students whose birthday is on the Kyiv day that contains `ts`. */
 export const birthdaysOn = (list: Student[], ts: number) => { const p = parts(ts); return list.filter((s) => isBday(s.bday, p.y, p.m, p.d)); };
 
+type DigestData = { ls: Lesson[]; moves: Move[]; kids: Student[]; linked: Set<number> };
+/** Everything the digests of these tutors need, in four queries. */
+async function digestData(env: Env, tutorIds: number[], now: number): Promise<DigestData> {
+  const tids = tutorIds.map(Number).join(',');
+  const ls = await all<Lesson>(env, `${LESSON} WHERE l.tutor_id IN (${tids}) AND l.status = 'planned' AND l.start_ts >= ? AND l.start_ts < ? ORDER BY l.start_ts, l.student_id`, now - MAX_DUR, dayStart(now, 1));
+  const moves = await pendingMovesOf(env, tutorIds);
+  const kids = await all<Student>(env, `SELECT * FROM students WHERE tutor_id IN (${tids}) AND active = 1 ORDER BY name`);
+  const ids = [...new Set(ls.map((l) => l.student_id))];
+  const linked = new Set(ids.length ? (await all<{ student_id: number }>(env, `SELECT DISTINCT student_id FROM contacts WHERE student_id IN (${ids.join(',')})`)).map((x) => x.student_id) : []);
+  return { ls, moves, kids, linked };
+}
+
+/** The greeting by the Kyiv hour: the first digest of a tutor who joined in the afternoon is not a "good morning". */
+const hello = (h: number) => (h < 12 ? 'Доброго ранку!' : h < 18 ? 'Добрий день!' : 'Добрий вечір!');
+
 /** The morning message: today's lessons and what needs the tutor today. Null when there is nothing to say. */
-export async function digest(env: Env, t: Tutor, now: number): Promise<{ text: string; markup?: unknown } | null> {
-  const ls = notOver(await lessonsOfTutor(env, t.id, now - MAX_DUR, dayStart(now, 1)), now).filter((l) => !l.absent);
-  const moves = await pendingMoves(env, t.id);
+function digestText(env: Env, t: Tutor, now: number, all_: DigestData): { text: string; markup?: unknown } | null {
+  const own = all_.ls.filter((l) => l.tutor_id === t.id);
+  const moves = all_.moves.filter((m) => m.tid === t.id);
+  const ls = notOver(own, now).filter((l) => !l.absent);
   const fromKids = moves.filter((m) => m.by === 'student').length, fromMe = moves.length - fromKids;
-  const kids = await studentsOf(env, t.id), byId = new Map(kids.map((s) => [s.id, s]));
+  const kids = all_.kids.filter((s) => s.tutor_id === t.id), byId = new Map(kids.map((s) => [s.id, s]));
   // A pair with one account owes as a pair: the debt sits on the account holder.
   const accounts = [...new Set(ls.map((l) => { const s = byId.get(l.student_id); return s ? accountId(s) : l.student_id; }))];
   const debt = kids.filter((s) => accounts.includes(s.id) && s.balance < 0).map((s) => ({ ...s, name: s.pair && s.pair_mode === 'shared' ? `${s.name} і ${byId.get(s.pair)?.name ?? ''}` : s.name }));
-  const ids = [...new Set(ls.map((l) => l.student_id))];
   // Only a connected student can press «Буду», and only when the day-before reminder is on.
-  const linked = ids.length && t.remind_day ? new Set((await all<{ student_id: number }>(env,
-    `SELECT DISTINCT student_id FROM contacts WHERE student_id IN (${ids.join(',')})`)).map((x) => x.student_id)) : new Set<number>();
+  const linked = t.remind_day ? all_.linked : new Set<number>();
   const unconfirmed = ls.filter((l) => !l.confirmed && linked.has(l.student_id));
   const cant = ls.filter((l) => l.cant);
   const need: string[] = [];
@@ -599,14 +769,21 @@ export async function digest(env: Env, t: Tutor, now: number): Promise<{ text: s
     ...birthdaysOn(kids, dayStart(now, 1) + 12 * H).map((s) => `Завтра день народження: ${esc(s.name)}`),
   ];
   if (!ls.length && !need.length && !party.length) return null;
-  const head = ls.length ? await todayText(env, t, now) : 'Сьогодні уроків нема.';
-  return { text: `<b>Доброго ранку!</b>\n${head}${party.length ? `\n\n${party.join('\n')}` : ''}${need.length ? `\n\n<b>Потребує уваги</b>\n${need.join('\n')}` : ''}`, markup: appButton(env, 'Відкрити Дзвоник') };
+  const today = collapse(notOver(own, now));
+  const ids = (g: Group) => g.members.map((m) => m.id);
+  const head = !ls.length ? 'Сьогодні уроків нема.' : !today.length ? 'Сьогодні уроків більше нема.' : `<b>Сьогодні уроків: ${today.length}</b>\n` + today.map((l) =>
+    `${hm(minutesOf(l.start_ts))} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${moves.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
+  return { text: `<b>${hello(parts(now).h)}</b>\n${head}${party.length ? `\n\n${party.join('\n')}` : ''}${need.length ? `\n\n<b>Потребує уваги</b>\n${need.join('\n')}` : ''}`, markup: appButton(env, 'Відкрити Дзвоник') };
 }
+/** The digest of one tutor right now (null when there is nothing to say). */
+export async function digest(env: Env, t: Tutor, now: number) { return digestText(env, t, now, await digestData(env, [t.id], now)); }
+
+const wrapRows = (env: Env, tutorIds: number[], now: number) =>
+  all<Lesson>(env, `${LESSON} WHERE l.tutor_id IN (${tutorIds.map(Number).join(',')}) AND l.start_ts >= ? AND l.start_ts <= ? AND l.absent = 0
+    AND l.status IN ('planned', 'done', 'noshow') ORDER BY l.tutor_id, l.start_ts, l.student_id`, dayStart(now, 0), now);
 
 /** The evening check of the day: lessons that started today, each member with a button to fix it. Null on a day without lessons. */
-export async function wrapUp(env: Env, t: Tutor, now: number): Promise<{ text: string; markup: unknown } | null> {
-  const ls = await all<Lesson>(env, `${LESSON} WHERE l.tutor_id = ? AND l.start_ts >= ? AND l.start_ts <= ? AND l.absent = 0
-    AND l.status IN ('planned', 'done', 'noshow') ORDER BY l.start_ts, l.student_id LIMIT 30`, t.id, dayStart(now, 0), now);
+function wrapText(ls: Lesson[]): { text: string; markup: unknown } | null {
   if (!ls.length) return null;
   const mark = (l: Lesson) => (l.status === 'noshow' ? ' (учня не було)' : '');
   const groups = collapse(ls);
@@ -615,6 +792,7 @@ export async function wrapUp(env: Env, t: Tutor, now: number): Promise<{ text: s
     markup: kb([...ls.map((l) => [b(`${hm(minutesOf(l.start_ts))} ${withIcon(l.sname, l.icon)}${mark(l)}`.slice(0, 60), `wx:${l.id}`)]), [b('Усе так', 'wok')]]),
   };
 }
+export async function wrapUp(env: Env, t: Tutor, now: number) { return wrapText((await wrapRows(env, [t.id], now)).slice(0, 30)); }
 
 const STATUS: Record<string, string> = { done: 'проведено', noshow: 'учня не було', cancelled: 'не відбувся', planned: 'заплановано' };
 const ymd = (ts: number) => { const p = parts(ts); return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`; };
@@ -690,15 +868,15 @@ export async function offerWindow(env: Env, t: Tutor, ts: number, sids: number[]
   const gap = await gapAt(env, t, ts, now);
   if (gap < 30) return { ok: false, msg: 'Цей час уже зайнятий, минув або поза робочими годинами.' };
   const list = (await studentsOf(env, t.id)).filter((s) => !sids || sids.includes(s.id));
-  const linked = list.length ? new Set((await all<{ student_id: number }>(env, `SELECT DISTINCT student_id FROM contacts WHERE student_id IN (${list.map((s) => s.id).join(',')})`)).map((x) => x.student_id)) : new Set<number>();
-  const fit = list.filter((s) => linked.has(s.id) && durOf(s, t) <= gap);
+  const contacts = await contactsOf(env, list.map((s) => s.id));
+  const fit = list.filter((s) => contacts.has(s.id) && durOf(s, t) <= gap);
   if (!fit.length) return { ok: false, msg: `Нікому надіслати: ${sids ? 'обрані учні' : 'учні'} не підключені до бота або їхній урок довший за вікно (${gap} хв).` };
   await run(env, "UPDATE offers SET status = 'closed' WHERE tutor_id = ? AND ts = ? AND status = 'open'", t.id, ts);
   const id = (await run(env, 'INSERT INTO offers(tutor_id, ts, gap, created) VALUES(?,?,?,?)', t.id, ts, gap, now)).meta.last_row_id;
   for (const s of fit) {
     const keys: Btn[][] = [[b('Беру додатковий', `wb:${id}:${s.id}`)]];
     if (!s.pair) keys.push([b('Перенести мій урок сюди', `wm:${id}:${s.id}`)]);
-    await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: звільнилось місце: <b>${whenAt(ts)}</b>. Хочеш додатковий урок або перенести свій?`, kb(keys));
+    await notifyFrom(env, contacts, s.id, `<b>${esc(s.name)}</b>: звільнилось місце: <b>${whenAt(ts)}</b>. Хочеш додатковий урок або перенести свій?`, kb(keys));
   }
   return { ok: true, id, msg: `Надіслав вікно ${whenAt(ts)} (${gap} хв): ${esc(fit.map((s) => s.name).join(', '))}. Хто перший натисне, того й вікно, а ти підтвердиш одним натиском.`, markup: kb([[b('Забрати вікно', `wc:${id}`)]]) };
 }
@@ -720,7 +898,7 @@ export async function claimOffer(env: Env, offerId: number, sid: number, kind: '
   }
   if (dur > o.gap) return { ok: false, msg: `Твій урок триває ${dur} хв, а вікно лише ${o.gap} хв.` };
   // Re-checked at the moment of the tap: something may have taken the time since the offer went out.
-  const busy = await busyOf(env, t.id, o.ts - 4 * H, o.ts + 4 * H, lesson?.id ?? 0);
+  const busy = await busyOf(env, t.id, o.ts - 4 * H, o.ts + 4 * H, lesson);
   if (busy.some((x) => overlaps(x.ts, x.dur, o.ts, dur))) return { ok: false, msg: 'Вже зайнято: цей час уже не вільний.' };
   const upd = await run(env, "UPDATE offers SET status = 'claimed', sid = ?, kind = ?, dur = ? WHERE id = ? AND status = 'open' AND ts > ?", sid, kind, dur, o.id, now);
   if (!upd.meta.changes) return { ok: false, msg: 'Вже зайнято: це вікно взяв хтось інший.' };
