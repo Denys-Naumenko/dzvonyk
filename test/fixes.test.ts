@@ -279,7 +279,7 @@ describe('a parent who first tapped «Я репетитор»', () => {
     await tutor(P);
     let cs = await msg(`/start ${code}`, P);
     expect(cs.find((c) => +c.body.chat_id === P && /Тут розклад уроків/.test(c.body.text ?? ''))!.body.reply_markup).toEqual({ remove_keyboard: true });
-    expect(texts(cs, T)).toMatch(/Оксана<\/b> підключився/);
+    expect(texts(cs, T)).toMatch(/Оксана<\/b>: посилання відкрито/);
     cs = await msg(`/start ${code}`, P);
     expect(texts(cs, T)).toBe('');
     cs = await msg('Гроші', P);
@@ -327,7 +327,7 @@ describe('small ones', () => {
     expect(l.absent).toBe(1);
     vi.setSystemTime(at(16, 10, 0));
     cs = await tap(`cy:${l.id}`, KID);
-    expect(texts(cs, T)).toMatch(/скасував урок/);
+    expect(texts(cs, T)).toMatch(/скасування уроку/);
     expect(texts(cs, T)).not.toMatch(/Рахувати/);
   });
   it('an expired move request is closed and whoever asked is told', async () => {

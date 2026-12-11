@@ -192,7 +192,7 @@ describe('one-off lessons', () => {
   it('HELP names the one-off command near the top; the reply after adding a student names it too', async () => {
     const help = texts(await w.msg('Допомога', T), T);
     expect(help.indexOf('додай Марку урок у суботу о 12')).toBeLessThan(help.indexOf('<b>2. Далі я працюю сам</b>'));
-    expect(texts(await w.msg('Тарас, ср 18:00, 400', T), T)).toMatch(/Разовий урок \(лише цього разу, не щотижня\): <code>додай Тарасу урок у суботу о 12<\/code>/);
+    expect(texts(await w.msg('Тарас, ср 18:00, 400', T), T)).toMatch(/Разовий урок \(лише цього разу, не щотижня\): <code>додай Тарас урок у суботу о 12<\/code>/);
   });
   it('the free-range sheet: 15-minute starts for a 45-minute student inside one free range, then a one-off lesson at the chosen time', async () => {
     const liza = await w.sid('Ліза');

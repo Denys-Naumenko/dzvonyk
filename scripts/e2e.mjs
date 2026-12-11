@@ -65,7 +65,7 @@ try {
   const code2 = /start=(\w+)/.exec(out)[1];
 
   let calls = await msg(KID, `/start ${code}`);
-  assert.match(textOf(calls, TUTOR), /Марк<\/b> підключився/);
+  assert.match(textOf(calls, TUTOR), /Марк<\/b>: посилання відкрито/);
   assert.match(textOf(calls, KID), /16:00/);
   await msg(KID2, `/start ${code2}`);
 

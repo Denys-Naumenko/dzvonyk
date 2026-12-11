@@ -497,7 +497,7 @@ const EVERY = ['', 'щопонеділка', 'щовівторка', 'щосер
 /** The question for an existing student written as a new one: «Разовий урок сб 12:00» / «Зробити постійним щосуботи» / «Ні». */
 async function oneOffAsk(env: Env, uid: number, s: c.Student, slots: Slot[], now: number) {
   const sched = await c.schedText(env, s.id);
-  if (slots.length > 1) return send(env, uid, `<b>${esc(s.name)}</b> уже є${sched ? ` (${sched})` : ''}. Новий постійний розклад: <code>${esc(c.firstName(s.name))} тепер ${slotText(slots)}</code>\nРазовий урок, лише цього разу: <code>додай ${esc(c.firstName(s.name))}у урок у суботу о 12</code>`);
+  if (slots.length > 1) return send(env, uid, `<b>${esc(s.name)}</b> уже є${sched ? ` (${sched})` : ''}. Новий постійний розклад: <code>${esc(c.firstName(s.name))} тепер ${slotText(slots)}</code>\nРазовий урок, лише цього разу: <code>додай ${esc(c.firstName(s.name))} урок у суботу о 12</code>`);
   const x = slots[0], ts = nextWeekday(now, x.day, x.time), when = `${DAY_SHORT[x.day]} ${hm(x.time)}`;
   return send(env, uid, `<b>${esc(s.name)}</b> уже є${sched ? ` (${sched})` : ` (${c.FLEX})`}. Урок <b>${label(ts)}</b>: разовий, лише цього разу, чи постійний ${EVERY[x.day]}?`,
     kb([[b(`Разовий урок ${when}`, `xo:${s.id}:${ts / 60000}`)], [b(`Зробити постійним ${EVERY[x.day]}`, `xr:${s.id}:${x.day}:${x.time}`)], [b('Ні', 'no')]]));
@@ -615,7 +615,7 @@ export async function addStudentCore(env: Env, t: c.Tutor, st: NewStudent, now: 
 
 async function addStudent(env: Env, t: c.Tutor, st: NewStudent, now: number) {
   const msg = await addStudentCore(env, t, st, now);
-  return send(env, t.id, msg.startsWith('Додав') ? `${msg}\n\nПерешли його учневі або комусь із батьків, і я почну нагадувати.${st.slots.length ? `\nРазовий урок (лише цього разу, не щотижня): <code>додай ${esc(c.firstName(st.name))}у урок у суботу о 12</code>` : ''}` : msg, MENU);
+  return send(env, t.id, msg.startsWith('Додав') ? `${msg}\n\nПерешли його учневі або комусь із батьків, і я почну нагадувати.${st.slots.length ? `\nРазовий урок (лише цього разу, не щотижня): <code>додай ${esc(c.firstName(st.name))} урок у суботу о 12</code>` : ''}` : msg, MENU);
 }
 
 /** Two new students who are a pair from the start: same hours, then linked. Nothing is left behind when one of them cannot be added. */
@@ -631,7 +631,7 @@ async function joinStudent(env: Env, uid: number, code: string, now: number) {
   if (s.tutor_id === uid) return send(env, uid, 'Це посилання для учня. Перешли його учневі.');
   const joined = await env.DB.prepare('INSERT OR IGNORE INTO contacts(tg_id, student_id) VALUES(?,?)').bind(uid, s.id).run();
   // Opening the same link again is not news for the tutor.
-  if (joined.meta.changes) await send(env, s.tutor_id, `<b>${esc(s.name)}</b> підключився до бота. Тепер нагадування йдуть напряму.`);
+  if (joined.meta.changes) await send(env, s.tutor_id, `<b>${esc(s.name)}</b>: посилання відкрито, учень у боті. Тепер нагадування йдуть напряму.`);
   const mate = s.pair ? await c.getStudent(env, s.pair) : null;
   // Someone who tapped «Я репетитор» first but has no students of their own gets rid of the tutor keyboard.
   const me = await c.getTutor(env, uid);

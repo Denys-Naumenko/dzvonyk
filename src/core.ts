@@ -387,7 +387,7 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
     n += await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: ${f ? `${T(f).nom} пропонує перенести урок` : 'урок пропонують перенести'} із ${label(l.start_ts)} на <b>${label(newTs)}</b>.${withMates(x, sib)} Підходить?`, yesNo);
   if (!n) {
     await forceMove(env, id);
-    return { ok: true, msg: `${name} ще не ${sib.length > 1 ? 'підключені' : 'підключився'} до бота, тому переніс одразу на <b>${label(newTs)}</b>.` };
+    return { ok: true, msg: `${name}: ${sib.length > 1 ? 'їх' : 'учня'} ще нема в боті, тому переніс одразу на <b>${label(newTs)}</b>.` };
   }
   return { ok: true, moveId: id, msg: `Написав: ${name}. Чекаю на «так»${sib.length > 1 ? ' від обох сімей' : ''}. До того урок лишається ${label(l.start_ts)}.` };
 }
@@ -491,7 +491,7 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
   const late = !l.absent && l.start_ts - now < t.deadline_h * H;
   const keys: Btn[][] = late ? [[b('Рахувати', `late:${l.id}:1`), b('Не рахувати', `late:${l.id}:0`)]] : [];
   keys.push([b('Запропонувати вікно', `wo:${l.start_ts / 60000}`)]);
-  await send(env, t.id, `<b>${esc(l.sname)}</b> скасував урок ${label(l.start_ts)}.${late ? ` Це менше ніж за ${t.deadline_h} год. Рахувати його в оплату?` : ' Час звільнився, можна запропонувати його іншим.'}`, kb(keys));
+  await send(env, t.id, `<b>${esc(l.sname)}</b>: скасування уроку ${label(l.start_ts)}.${late ? ` Це менше ніж за ${t.deadline_h} год. Рахувати його в оплату?` : ' Час звільнився, можна запропонувати його іншим.'}`, kb(keys));
   return { ok: true, msg: `Урок ${label(l.start_ts)} скасовано.${late ? ` Це пізнє скасування, ${f ? `${T(f).nom} вирішить` : 'окремо вирішать'}, чи рахувати його.` : ''}` };
 }
 
@@ -1135,7 +1135,7 @@ export async function cancelBooking(env: Env, offerId: number, actor: number, no
   const upd = await run(env, "UPDATE offers SET status = 'closed' WHERE id = ? AND status = 'claimed' AND ts > ?", o.id, now);
   if (!upd.meta.changes) return { ok: false, msg: 'Цей запит уже закрито.' };
   const s = await getStudent(env, o.sid);
-  await send(env, o.tutor_id, `<b>${esc(s?.name ?? '')}</b> скасував запит на урок ${label(o.ts)}. Час знову вільний.`);
+  await send(env, o.tutor_id, `<b>${esc(s?.name ?? '')}</b>: запит на урок ${label(o.ts)} скасовано. Час знову вільний.`);
   return { ok: true, msg: `Запит на ${label(o.ts)} скасовано.` };
 }
 
