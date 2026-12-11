@@ -61,9 +61,12 @@ const TOUR = [
   ['tutor', 'today', 'Дні народження учнів бачиш лише ти. Зранку бот нагадає, у кого свято сьогодні і в кого завтра, а в застосунку біля імені стоїть 🎂.', { tg: 'bday' }],
   ['student', '', 'Тепер очима учня або батьків. Зверху пропозиція переносу, нижче найближчий урок із відліком і кнопкою «Буду».', { at: () => document.querySelector('#root .card.ask') }],
   ['student', '', 'Оплата й історія: скільки уроків оплачено, де був пропуск без попередження і який урок повернули.', { at: () => demoLab('Історія') }],
-  ['student', '', 'Учень обирає собі іконку і пише тобі прямо звідси. Це все: закрий демо й додай першого учня.', { at: () => demoLab(/^Твоя іконка/i) || demoLab('Написати репетитору') }],
+  ['student', '', 'Учень обирає собі іконку і пише тобі прямо звідси. Це все: закрий демо й додай першого учня.', { at: () => demoLab(/^Твоя іконка/i) || demoLab(/^Написати /) }],
 ];
 
+// The demo tutor is Ірина, so the family screens and chat mocks say «репетиторка». tnOf() and gf() live in index.html.
+const DEMO_FORM = 'f';
+const DN = () => tnOf(DEMO_FORM);
 function demoLab(text) { const l = [...document.querySelectorAll('#root .lab')].find((x) => (text instanceof RegExp ? text.test(x.textContent) : x.textContent === text)); return l ? l.closest('.card') || l : null; }
 function demoCard(key) {
   if (!demoInfo) return null;
@@ -235,7 +238,7 @@ function demoData(role) {
       { ts: P[4].ts, kind: 'lesson', text: 'Урок ' + lab(P[4].ts), n: -1 },
       { ts: P[5].ts, kind: 'lesson', text: 'Урок ' + lab(P[5].ts), n: -1 },
     ];
-    return { role: 'student', students: [{ id: 2, name: o.name, balance: o.balance, price: o.price, sched: o.sched, icon: o.icon, dur: o.dur, icons: DEMO_ICONS.slice(), lessons, history }] };
+    return { role: 'student', students: [{ tn: DN(), id: 2, name: o.name, balance: o.balance, price: o.price, sched: o.sched, icon: o.icon, dur: o.dur, icons: DEMO_ICONS.slice(), lessons, history }] };
   }
   const days = M.days.map((x) => {
     const items = x.les.filter((l) => l.ts + l.dur * 60000 > now).map((l) => out(l, x.d))
@@ -257,7 +260,7 @@ function demoData(role) {
     pending: M.pending.map((p) => ({ id: p.id, lesson: p.lesson, name: p.name, icon: p.icon, from: p.from, to: p.to, by: p.by })),
     recent: M.recent.map((x, i) => ({ id: 900 + i, name: M.byId(x.sid).name, icon: M.byId(x.sid).icon, dur: M.byId(x.sid).dur, when: lab(x.ts), status: x === M.noshow ? 'noshow' : 'done' })),
     money: { month: 'Цей місяць', done: M.done, earned: M.earned, debt: M.debt },
-    settings: { deadline_h: 12, dur: 60, work_start: 480, work_end: 1260, remind_day: 1, hours: Object.assign({}, DEMO_HOURS) },
+    settings: { deadline_h: 12, dur: 60, work_start: 480, work_end: 1260, remind_day: 1, hours: Object.assign({}, DEMO_HOURS), form: DEMO_FORM },
     opts: { deadline_h: [6, 12, 24], dur: [45, 60, 90], work_start: [480, 540, 600, 720, 840], work_end: [1080, 1200, 1260, 1320], remind_day: [1, 0] } };
 }
 
@@ -413,14 +416,14 @@ function tgScreen(key) {
   if (key === 'noshow') {
     title = 'Пропуск'; sub = 'Ніхто не попередив вчасно.';
     phone = tgPhone('чат сім\'ї Олі', [sys('Після уроку'),
-      tgMsg([['Оля'], ': урок ' + I.noshow + ' зараховано. Ніхто не попередив хоча б за ' + I.deadline + ' год, тому він іде в оплату, як домовлялись із репетитором.'], '21:05'),
+      tgMsg([['Оля'], ': урок ' + I.noshow + ' зараховано. Ніхто не попередив хоча б за ' + I.deadline + ' год, тому він іде в оплату, як домовлялись із ' + DN().ins + '.'], '21:05'),
       tgMsg(['Наступного разу натисни «Перенести» в нагадуванні або напиши заздалегідь, і урок не згорить.'], '21:05')]);
     after = 'Скільки годин до уроку можна попередити, задаєш ти в ⚙. Якщо урок не відбувся з твоєї вини, на екрані «Сьогодні» є кнопка «Урок не відбувся»: він повернеться на рахунок учня.';
   } else if (key === 'student') {
     const l = I.olaNext, ts = l ? l.ts : Date.now() + 86400000, when = demoLabel(ts);
     title = 'Нагадування'; sub = 'Учень і батьки отримують однакові.';
     phone = tgPhone('чат Олі', [sys('За день до уроку'),
-      tgMsg([['Оля'], ': нагадую про урок ' + when + '. Білий стежить. Будеш?'], clock(ts - 86400000), { cat: 'bilyi', keys: [['Буду', 'Репетитор побачить ✓ біля уроку.'], ['Перенести', 'Відкриються вільні години репетитора.']] }),
+      tgMsg([['Оля'], ': нагадую про урок ' + when + '. Білий стежить. Будеш?'], clock(ts - 86400000), { cat: 'bilyi', keys: [['Буду', cap(DN().nom) + ' побачить ✓ біля уроку.'], ['Перенести', 'Відкриються вільні години ' + DN().gen + '.']] }),
       sys('За годину'),
       tgMsg([['Оля'], ': через годину урок, ' + when + '.'], clock(ts - 3600000))]);
     after = 'Нагадування за день можна вимкнути в ⚙, тоді лишиться тільки за годину.';
@@ -429,8 +432,8 @@ function tgScreen(key) {
     const c = I.cant || { ts: Date.now() + 2 * 86400000, lead: 'Тимофій', mate: 'Мирося' }, when = demoLabel(c.ts), at = c.ts - 86400000;
     title = 'Урок у парі'; sub = 'Двоє учнів, один урок.';
     phone = [tgPhone('чат Миросі', [sys('За день до уроку'),
-      tgMsg([[c.mate], ': нагадую про урок ' + when + '. Урок у парі, з тобою буде ' + c.lead + '. Білий стежить. Будеш?'], clock(at), { cat: 'bilyi', keys: [['Буду', 'Репетитор побачить ✓ біля імені.'], ['Не зможу', 'Репетитор отримає вибір: провести з одним чи перенести обох.']] }),
-      tgMsg(['Передав репетитору. Він вирішить: провести урок без тебе чи перенести обох. Поки що урок у силі.'], clock(at + 120000))]),
+      tgMsg([[c.mate], ': нагадую про урок ' + when + '. Урок у парі, з тобою буде ' + c.lead + '. Білий стежить. Будеш?'], clock(at), { cat: 'bilyi', keys: [['Буду', cap(DN().nom) + ' побачить ✓ біля імені.'], ['Не зможу', cap(DN().nom) + ' отримає вибір: провести з одним чи перенести обох.']] }),
+      tgMsg(['Передав ' + DN().dat + '. ' + gf(DEMO_FORM, 'Він', 'Вона', 'Далі') + ' вирішить: провести урок без тебе чи перенести обох. Поки що урок у силі.'], clock(at + 120000))]),
     tgPhone('твій чат', [sys('Учень у парі не зможе'),
       tgMsg([[c.mate], ' не зможе на урок у парі ' + when + ' (пара: ' + c.lead + ' і ' + c.mate + '). Що робимо?'], clock(at + 120000), { cat: 'kytsia', col: true,
         keys: [['Провести з одним (' + c.lead + ')', 'Урок буде з ' + c.lead + ', обом сім\'ям напишу.'], ['Перенести обох', 'Відкриються вільні години, урок переїде для обох.']] }),
@@ -442,7 +445,7 @@ function tgScreen(key) {
     const o = I.offer || { ts: Date.now() + 2 * 86400000, gap: 60, who: 'Остап' }, d = new Date(o.ts);
     const whenAt = demoLabel(o.ts).slice(0, 8) + ' о ' + hm(d.getHours() * 60 + d.getMinutes()), sent = '18:10';
     const ask = (who) => tgMsg([[who], ': звільнилось місце: ', [whenAt], '. Хочеш додатковий урок або перенести свій?'], sent, { col: true,
-      keys: [['Беру додатковий', 'Хто перший, того й вікно. Репетитор підтвердить.'], ['Перенести мій урок сюди', 'Твій урок переїде сюди після «так» репетитора.']] });
+      keys: [['Беру додатковий', 'Хто перший, того й вікно. ' + cap(DN().nom) + ' підтвердить.'], ['Перенести мій урок сюди', 'Твій урок переїде сюди після «так» ' + DN().gen + '.']] });
     title = 'Вільне вікно'; sub = 'Хто перший, того й вікно.';
     phone = [tgPhone('твій чат', [sys('Учень скасував урок'),
       tgMsg([[o.who], ' скасував урок ' + demoLabel(o.ts) + '. Час звільнився, можна запропонувати його іншим.'], '18:02', { keys: [['Запропонувати вікно', 'Спитаю, кому надіслати.']] }),
@@ -452,7 +455,7 @@ function tgScreen(key) {
       tgMsg(['Надіслав вікно ' + whenAt + ' (' + o.gap + ' хв): Зоряна, Назар. Хто перший натисне, того й вікно, а ти підтвердиш одним натиском.'], sent, { keys: [['Забрати вікно', 'Вікно закриється, кнопки в сімей перестануть діяти.']] }),
       tgMsg([['Зоряна'], ' бере вікно ', [whenAt], ' як додатковий урок (60 хв). Підтвердити?'], '18:12', { cat: 'kytsia', keys: [['Так', 'Урок з\'явиться в розкладі, Зоряна отримає підтвердження.'], ['Ні', 'Вікно знову відкриється для інших.']] })]),
     tgPhone('чати сімей', [sys('Чат Зоряни'), ask('Зоряна'),
-      tgMsg(['Вікно твоє! Урок ' + whenAt + ' з\'явиться, щойно репетитор підтвердить.'], '18:12'),
+      tgMsg(['Вікно твоє! Урок ' + whenAt + ' з\'явиться, щойно ' + DN().nom + ' підтвердить.'], '18:12'),
       sys('Чат Назара: натиснув на хвилину пізніше'),
       tgMsg(['Вже зайнято: це вікно взяв хтось інший.'], '18:13')])];
     after = 'У застосунку тисни на вільний час у дні: там же обираєш, кому надіслати. Поки вікно чекає, у дні стоїть рядок 📣, його можна відкликати.';

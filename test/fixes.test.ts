@@ -172,7 +172,7 @@ describe('media from families', () => {
       expect(texts(cs, T)).toMatch(new RegExp(`<b>Соня</b> надсилає ${what}:`));
       const copy = cs.find((c) => c.method === 'copyMessage')!;
       expect(copy.body).toMatchObject({ chat_id: T, from_chat_id: KID, message_id: mid });
-      expect(texts(cs, KID)).toMatch(/Передав репетитору/);
+      expect(texts(cs, KID)).toMatch(/Передав\./);
     }
   });
   it('the tutor sending a photo is told text only; a stranger is told how to start', async () => {
@@ -243,7 +243,8 @@ describe('students with the same name', () => {
     await msg('Марк Петренко, пн 13:00, 400', T);
   });
   it('an exact duplicate is refused with a hint, in one line and in a many-line message', async () => {
-    expect(texts(await msg('Марк, вт 12:00, 300', T), T)).toMatch(/<b>Марк<\/b> не додав\. Учень «Марк» уже є\. .*<code>Марк К<\/code>/);
+    // One line for an existing name asks «разовий чи постійний» instead (see one-off.test.ts); many lines keep the hint.
+    expect(texts(await msg('Марк, вт 12:00, 300', T), T)).toMatch(/<b>Марк<\/b> уже є .*разовий, лише цього разу, чи постійний щовівторка\?/);
     const out = texts(await msg('марія к, ср 12:00, 300\nДіана, ср 13:00, 300', T), T);
     expect(out).toMatch(/марія к<\/b> не додав\. Учень «марія к» уже є/);
     expect(out).toMatch(/Додав: <b>Діана/);
@@ -342,7 +343,7 @@ describe('small ones', () => {
     const n = calls.length;
     await cron(env, Date.now());
     expect((await q("SELECT status FROM moves WHERE lesson_id = ?", l.id))[0].status).toBe('declined');
-    expect(texts(calls.slice(n), KID)).toMatch(/запит перенести урок чт 17\.12 16:00 на вт 15\.12 17:00 закрито, репетитор не встиг відповісти/);
+    expect(texts(calls.slice(n), KID)).toMatch(/запит перенести урок чт 17\.12 16:00 на вт 15\.12 17:00 закрито: відповіді не було вчасно/);
   });
   it('«вт/чт 16:00 Марк» is a timetable line', async () => {
     const T = 74;

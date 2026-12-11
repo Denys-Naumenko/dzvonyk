@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS tutors(
   work_start INTEGER DEFAULT 540, work_end INTEGER DEFAULT 1260,
   dur INTEGER DEFAULT 60, deadline_h INTEGER DEFAULT 12,
   remind_day INTEGER DEFAULT 1, last_digest TEXT,
-  hours TEXT);
+  hours TEXT, form TEXT);
 CREATE TABLE IF NOT EXISTS students(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, name TEXT NOT NULL,
   price INTEGER DEFAULT 0, code TEXT UNIQUE, balance INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
@@ -28,6 +28,7 @@ CREATE INDEX IF NOT EXISTS lessons_pair ON lessons(pair, start_ts);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY AUTOINCREMENT, lesson_id INTEGER NOT NULL, new_ts INTEGER NOT NULL,
   by TEXT NOT NULL, status TEXT DEFAULT 'pending', created INTEGER, agreed TEXT DEFAULT '');
+-- tutors.form: 'f' = «репетиторка», 'm' = «репетитор», NULL = not chosen yet (texts stay neutral). Production: ALTER TABLE tutors ADD COLUMN form TEXT;
 -- students.note: a private remark of the tutor, never shown to the student (added by ALTER on production)
 -- tutors.hours: JSON {"1":[540,1260],...,"7":null}, minutes from midnight per weekday, null = day off; NULL = work_start..work_end every day
 -- students.dur: the student's lesson length in minutes, NULL = tutors.dur; students.icon: one emoji from a fixed set

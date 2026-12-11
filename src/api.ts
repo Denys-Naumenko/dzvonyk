@@ -5,6 +5,7 @@ import { atDay, dayStart, hm, label, localToUtc, minutesOf, parts, DAY_SHORT } f
 import { botUsername, Env, esc, send } from './tg';
 import { bdayText, DURS, ICONS, isBday, okIcon, readBday } from './logic';
 import { Agg, RANKS, Row, studentStats, tutorStats, weekStart, WEEKS } from './stats';
+import { formOf, T } from './form';
 
 const enc = new TextEncoder();
 async function hmac(key: ArrayBuffer | Uint8Array, data: string) {
@@ -87,7 +88,7 @@ async function tutorState(env: Env, t: c.Tutor, now: number) {
     pending: moves.map((x) => ({ id: x.id, lesson: x.lesson_id, name: x.sname, icon: x.pair ? '' : x.icon, from: label(x.start_ts), to: label(x.new_ts), by: x.by })),
     recent: (await c.recentDone(env, t.id, now)).map((l) => ({ id: l.id, name: l.sname, icon: l.icon, when: label(l.start_ts), status: l.status })),
     money: { month: MONTHS[p.m], done: m.n, earned: m.sum, debt: list.filter((s) => s.balance < 0).reduce((a, s) => a - s.balance * s.price, 0) },
-    settings: { deadline_h: t.deadline_h, dur: t.dur, work_start: t.work_start, work_end: t.work_end, remind_day: t.remind_day, hours }, opts: bot.OPTS,
+    settings: { deadline_h: t.deadline_h, dur: t.dur, work_start: t.work_start, work_end: t.work_end, remind_day: t.remind_day, hours, form: formOf(t) }, opts: bot.OPTS,
     durs: DURS, icons: ICONS,
   };
 }
@@ -142,10 +143,12 @@ async function studentState(env: Env, kids: c.Student[], now: number) {
     // SELECT * also works before payments.kind exists.
     const pays = (await env.DB.prepare('SELECT * FROM payments WHERE student_id = ? ORDER BY ts DESC LIMIT 8').bind(acc.id).all<{ n: number; ts: number; kind?: string | null }>()).results;
     const tutor = await once(tutors, s.tutor_id, () => c.getTutor(env, s.tutor_id));
-    const sched = await c.schedText(env, s.id), flex = !sched && !mate;
+    const sched = await c.schedText(env, s.id), flex = !sched && !mate, n = T(formOf(tutor));
     // A student without a weekly time books lessons: the waiting requests and the rule (minimum notice) come along.
     const waiting = flex ? await c.bookingsOf(env, s.id, now) : [];
     students.push({
+      // How to name the tutor on this screen (the neutral «репетитор(ка)» while the tutor has not chosen).
+      tn: { nom: n.nom, gen: n.gen, dat: n.dat },
       id: s.id, name: s.name, icon: s.icon ?? '', icons: ICONS, dur: tutor ? c.durOf(s, tutor) : s.dur, tutor: tutor?.name ?? '', balance: acc.balance, price: acc.price, sched,
       flex, book: flex && tutor ? { lead: tutor.deadline_h, max: c.BOOK_MAX, waiting: waiting.map((w) => ({ id: w.id, ts: w.ts, when: label(w.ts) })) } : null,
       pair: mate ? { with: c.firstName(mate.name), mode: s.pair_mode ?? 'each' } : null,
@@ -198,6 +201,14 @@ function readBdayBody(v: unknown): string | null | false {
   return readBday(String(v)) ?? false;
 }
 
+/** «Перший разовий урок» from the form: { ds: the Kyiv day start, time: minutes }, or null when empty or wrong. */
+function firstOf(v: any): number | null {
+  if (!v || typeof v !== 'object') return null;
+  const ds = int(v.ds), time = int(v.time);
+  if (!Number.isInteger(ds) || !(time >= 0 && time < 1440) || dayStart(ds, 0) !== ds) return null;
+  return atDay(ds, time);
+}
+
 function readSlots(v: unknown): { day: number; time: number }[] | null {
   if (!Array.isArray(v) || !v.length || v.length > 14) return null;
   const out = v.map((x: any) => ({ day: int(x?.day), time: int(x?.time) }));
@@ -233,6 +244,11 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       // Free hours for a one-off lesson of this student, with the student's own length.
       const s = t ? await c.getStudent(env, int(body.sid)) : null;
       if (!t || !s || s.tutor_id !== t.id) return json({ slots: [] });
+      // Inside one free range of the week view: every 15 or 30 minutes where the student's lesson fits.
+      if (body.from !== undefined) {
+        const dur = c.durOf(s, t), step = dur % 30 ? 15 : 30;
+        return json({ slots: (await c.startsIn(env, t, int(body.from), int(body.to), dur, step, now)).map((ts) => ({ ts, when: label(ts) })) });
+      }
       return json({ slots: (await c.freeFor(env, t, now, 14, null, 0, c.durOf(s, t))).map((ts) => ({ ts, when: label(ts) })) });
     }
     if (a === 'slots') {
@@ -279,7 +295,8 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       if (!text) return json({ ok: false, msg: 'Напиши хоч слово.' });
       for (const tid of [...new Set(kids.map((s) => s.tutor_id))])
         await send(env, tid, `<b>${esc(kids.filter((s) => s.tutor_id === tid).map((s) => s.name).join(', '))}</b> пише:\n${esc(text)}`);
-      return json({ ok: true, msg: 'Передав репетитору.' });
+      const f = formOf(await c.getTutor(env, kids[0].tutor_id));
+      return json({ ok: true, msg: f ? `Передав ${T(f).dat}.` : 'Передав.' });
     }
 
     if (!t) return json({ ok: false, msg: 'Ця дія лише для репетитора.' }, 403);
@@ -308,11 +325,20 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       if (!okIcon(icon)) return json({ ok: false, msg: 'Такої іконки нема. Обери зі списку.' });
       const bd = readBdayBody(body.bday);
       if (bd === false) return json({ ok: false, msg: 'День народження пиши як 14.03 або 14.03.2012.' });
+      // «Перший разовий урок» of a student without a weekly time: checked before anything is saved.
+      const first = flex ? firstOf(body.first) : null;
+      if (first && !(await c.fitsAt(env, t, first, dur, now))) return json({ ok: false, msg: 'Перший разовий урок: цей час зайнятий, минув або поза робочими годинами. Обери інший або залиш порожнім.' });
       const r = await bot.addStudentFull(env, t, { name, slots, price, dur, icon }, now);
       if (!r.ok) return json({ ok: false, msg: r.msg.replace(/<[^>]+>/g, '') });
       const note = String(body.note ?? '').trim().slice(0, 200);
       if (note || bd) await env.DB.prepare('UPDATE students SET note = ?, bday = ? WHERE tutor_id = ? AND code = ?').bind(note, bd || null, t.id, r.code).run();
-      return json({ ok: true, msg: `Додав: ${name}. Посилання для учня є в його картці.`, link: /https:\S+/.exec(r.msg)?.[0] });
+      let firstMsg = '';
+      if (first) {
+        const made = await env.DB.prepare('SELECT * FROM students WHERE tutor_id = ? AND code = ?').bind(t.id, r.code).first<c.Student>();
+        const x = made ? await c.addExtra(env, t, made, first, false, now) : null;
+        firstMsg = x?.ok ? ` Перший разовий урок: ${label(first)}.` : ' Перший разовий урок не вийшло записати, додай його в картці учня.';
+      }
+      return json({ ok: true, msg: `Додав: ${name}.${firstMsg} Посилання для учня є в його картці.`, link: /https:\S+/.exec(r.msg)?.[0] });
     }
     if (a === 'edit') {
       const s = await own();
@@ -336,10 +362,14 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
         ...(body.price === undefined ? [] : [env.DB.prepare('UPDATE students SET price = ? WHERE id = ?').bind(price, acc)]),
       ]);
       const cur = (await c.regularOf(env, s.id)).map((r) => `${r.weekday}:${r.time_min}`).join();
+      // A student without a weekly time may get a one-off lesson from the same form.
+      const first = flex ? firstOf(body.first) : null;
+      if (first && !(await c.fitsAt(env, t, first, dur, now))) return json({ ok: false, msg: 'Разовий урок: цей час зайнятий, минув або поза робочими годинами. Обери інший або залиш порожнім.' });
+      const firstText = async () => { if (!first) return ''; const x = await c.addExtra(env, t, { ...s, dur: dur === t.dur ? null : dur }, first, false, now); return x.ok ? ` Разовий урок: ${label(first)}.` : ` Разовий урок не записав: ${x.msg.replace(/<[^>]+>/g, '')}`; };
       if (flex && cur) {
         const r = await bot.makeFlexible(env, t, { ...s, name }, now);
         if (r.ok && dur !== c.durOf(s, t)) await bot.setStudentDur(env, t, s, dur, now);
-        return json({ ok: r.ok, msg: r.ok ? `Зберіг. ${name} тепер без постійного часу: майбутні уроки за розкладом прибрав, разові й перенесені лишились. Учня попередив.` : `Ім'я, ціну й помітку зберіг, а розклад ні. ${r.msg.replace(/<[^>]+>/g, '')}` });
+        return json({ ok: r.ok, msg: r.ok ? `Зберіг. ${name} тепер без постійного часу: майбутні уроки за розкладом прибрав, разові й перенесені лишились. Учня попередив.${await firstText()}` : `Ім'я, ціну й помітку зберіг, а розклад ні. ${r.msg.replace(/<[^>]+>/g, '')}` });
       }
       if (slots && slots.map((x) => `${x.day}:${x.time}`).join() !== cur) {
         const r = await bot.reschedule(env, t, { ...s, name }, slots, now, dur);
@@ -347,11 +377,11 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
       }
       if (dur !== c.durOf(s, t)) {
         const r = await bot.setStudentDur(env, t, s, dur, now);
-        return json({ ok: r.ok, msg: r.ok ? 'Зберіг. Нова тривалість діє для наступних уроків.' : `Ім'я, ціну й помітку зберіг, а тривалість ні. ${r.msg.replace(/<[^>]+>/g, '')}` });
+        return json({ ok: r.ok, msg: r.ok ? `Зберіг. Нова тривалість діє для наступних уроків.${await firstText()}` : `Ім'я, ціну й помітку зберіг, а тривалість ні. ${r.msg.replace(/<[^>]+>/g, '')}` });
       }
-      return json({ ok: true, msg: 'Зберіг.' });
+      return json({ ok: true, msg: `Зберіг.${await firstText()}` });
     }
-    if (a === 'del') { const s = await own(); return s ? json({ ok: true, msg: await bot.removeStudent(env, s) }) : json({ ok: false, msg: 'Нема такого учня.' }); }
+    if (a === 'del') { const s = await own(); return s ? json({ ok: true, msg: await bot.removeStudent(env, s, formOf(t)) }) : json({ ok: false, msg: 'Нема такого учня.' }); }
     if (a === 'debt') {
       const r = await bot.remindDebtors(env, t, Number.isInteger(id) ? id : 0);
       return json({ ok: true, msg: `Нагадав: ${r.sent}.${r.missed.length ? ` Не підключені до бота: ${r.missed.join(', ')}.` : ''}` });
@@ -365,10 +395,12 @@ export async function handleApi(env: Env, req: Request, path: string): Promise<R
     if (a === 'noshow') { const r = await c.noShow(env, id, t.id, now); return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') }); }
     if (a === 'force') { const r = await c.forceMoveNotify(env, id, t.id, now); return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') }); }
     if (a === 'set' && body.key === 'hours') return json(await bot.setHours(env, t, body.val));
+    if (a === 'set' && body.key === 'form') return json(await bot.setForm(env, t, String(body.val)));
     if (a === 'set') return json(await bot.setOption(env, t, String(body.key), int(body.val), now));
     if (a === 'extra') {
+      // Any minute inside the working hours works (the free-range sheet offers 15 and 30 minute steps), as long as nothing overlaps.
       const s = await own(), ts = int(body.ts);
-      if (!s || !(await c.freeFor(env, t, now, 14, null, 0, c.durOf(s, t))).includes(ts)) return json({ ok: false, msg: 'Цей час уже зайнятий.' });
+      if (!s || !(await c.fitsAt(env, t, ts, c.durOf(s, t), now))) return json({ ok: false, msg: 'Цей час уже зайнятий.' });
       const r = await c.addExtra(env, t, s, ts, !!body.both && !!s.pair, now);
       return json({ ...r, msg: r.msg.replace(/<[^>]+>/g, '') });
     }

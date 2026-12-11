@@ -5,7 +5,8 @@ import { createHmac } from 'node:crypto';
 import { writeFileSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const TOKEN = 'test-token', SECRET = 'test-secret', STUB = 8799, PORT = 8798;
+// E2E_PORT / E2E_STUB move the run off 8798/8799 when another dev server already holds them.
+const TOKEN = 'test-token', SECRET = 'test-secret', STUB = +(process.env.E2E_STUB || 8799), PORT = +(process.env.E2E_PORT || 8798);
 const sent = [];
 createServer((req, res) => {
   let body = '';
@@ -120,7 +121,7 @@ try {
   // Tutor moves by plain text; student says yes.
   calls = await msg(TUTOR, `перенеси Олю на ${wd} о 19`);
   const offer = calls.find((c) => c.chat_id === KID2);
-  assert.match(offer.text, /пропонує перенести/);
+  assert.match(offer.text, /урок пропонують перенести/, "neutral before the tutor chose the form");
   calls = await tap(KID2, offer.reply_markup.inline_keyboard[0][0].callback_data);
   assert.match(textOf(calls, TUTOR), /перенесено/);
 
@@ -173,7 +174,7 @@ try {
   const abs = calls.find((c) => c.reply_markup?.inline_keyboard).reply_markup.inline_keyboard[0][0].callback_data;
   calls = await tap(TUTOR, abs);
   assert.match(calls.find((c) => c.method === 'editMessageText').text, /в оплату не підуть/);
-  assert.match(calls.find((c) => c.method === 'editMessageText').text, /Не підключені до бота, попередь сам: .*Іра/);
+  assert.match(calls.find((c) => c.method === 'editMessageText').text, /Не підключені до бота, попередь особисто: .*Іра/);
   assert.match(textOf(await msg(TUTOR, 'Тиждень'), TUTOR), /\(тебе не буде\)/);
 
   // Removing a student asks first.
@@ -609,13 +610,57 @@ try {
   const no4 = btnOf(calls, /^wn:/);
   assert.ok(no4, 'the tutor gets Так/Ні');
   calls = await tap(T4, no4);
-  assert.match(textOf(calls, DANA_KID), /не підтвердив/);
+  assert.match(textOf(calls, DANA_KID), /урок не підтверджено/);
   assert.ok((await actAs(DANA_KID, { a: 'bookslots', sid: fDana.id })).slots.some((x) => x.ts === +hour4.split(':')[2] * MIN), 'the hour is free again');
   // Limit: 3 waiting.
   const fMany = (await actAs(DANA_KID, { a: 'bookslots', sid: fDana.id })).slots.slice(-12).filter((x, i) => i % 3 === 0);
   for (const x of fMany.slice(0, 3)) assert.equal((await actAs(DANA_KID, { a: 'book', sid: fDana.id, ts: x.ts })).ok, true);
   assert.match((await actAs(DANA_KID, { a: 'book', sid: fDana.id, ts: fMany[3].ts })).msg, /вже 3 запити/);
   assert.ok(!/Марк|Тарас/.test(JSON.stringify(await state(DANA_KID))), 'Dana sees no other names');
+
+  // ---------- «Репетиторка», and a one-off lesson from a free range of the week (tutor 41) ----------
+  const T5 = 41, T5_KID = 42;
+  let cs5 = await msg(T5, '/start');
+  assert.ok(btnOf(cs5, /^role:t:f$/) && btnOf(cs5, /^role:t:m$/), 'the role question offers «Я репетиторка» and «Я репетитор»');
+  assert.match(textOf(await tap(T5, 'role:t:f'), T5), /Чудово, ти репетиторка/);
+  const wd5 = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(Date.now() + 2 * 86400000).getDay()];
+  await msg(T5, 'Ліза, 400, 45 хв');
+  await msg(T5_KID, `/start ${codeOf(textOf(await msg(T5, `Марк, ${wd5} 12:00, 450`), T5))}`);
+  let st5 = await state(T5);
+  assert.equal(st5.settings.form, 'f');
+  const liza5 = st5.students.find((s) => s.name === 'Ліза'), mark5 = st5.students.find((s) => s.name === 'Марк');
+  // The first free range two days ahead, as the week view builds it: from its first free start to the end of its last one.
+  const day5 = st5.days[2], fr5 = day5.items.filter((i) => i.kind === 'free');
+  const rangeEnd = fr5.findIndex((x, k) => k && x.ts - fr5[k - 1].ts !== 3600000);
+  const from5 = fr5[0].ts, to5 = (rangeEnd > 0 ? fr5[rangeEnd - 1].ts : fr5[fr5.length - 1].ts) + 3600000;
+  const starts5 = (await actAs(T5, { a: 'slots', sid: liza5.id, from: from5, to: to5 })).slots;
+  assert.ok(starts5.length >= 4 && starts5[1].ts - starts5[0].ts === 15 * MIN, '15-minute starts for a 45-minute lesson');
+  let r5 = await actAs(T5, { a: 'extra', id: liza5.id, ts: starts5[1].ts });
+  assert.equal(r5.ok, true, r5.msg);
+  st5 = await state(T5);
+  assert.ok(st5.days[2].items.some((i) => i.kind === 'lesson' && i.ts === starts5[1].ts && i.extra && i.dur === 45), 'the week shows the one-off lesson at the chosen minute');
+  assert.match(textOf(await msg(T5, 'Тиждень'), T5), /Ліза \(45 хв\) \(разовий\)/);
+  // The family of Марк reads «репетиторка».
+  cs5 = await msg(T5, `перенеси Марка на ${wd5} о 18`);
+  assert.match(textOf(cs5, T5_KID), /репетиторка пропонує перенести урок/);
+  assert.equal((await state(T5_KID)).students[0].tn.nom, 'репетиторка');
+  assert.equal((await actAs(T5, { a: 'set', key: 'form', val: 'm' })).ok, true);
+  assert.equal((await state(T5_KID)).students[0].tn.dat, 'репетитору');
+  // «Марк, ...» for the existing Марк asks instead of refusing.
+  cs5 = await msg(T5, `Марк, ${wd5} 15:00`);
+  assert.match(textOf(cs5, T5), /разовий, лише цього разу, чи постійний/);
+  assert.ok(btnOf(cs5, /^xo:/) && btnOf(cs5, /^xr:/));
+  void mark5;
+  // «Що нового»: a tutor from before this release (no news key) gets it once with the next message, never the family.
+  sql(`DELETE FROM kv WHERE k = 'news:${T5}'`);
+  const newsFrom = sent.length;
+  await msg(T5, 'Сьогодні');
+  await msg(T5, 'Тиждень');
+  await msg(T5_KID, 'привіт');
+  const news5 = sent.slice(newsFrom).filter((c) => /Що нового/.test(c.text ?? ''));
+  assert.deepEqual(news5.map((c) => c.chat_id), [T5], 'the news goes once, to the tutor only');
+  assert.match(news5[0].text, /Зараз обрано: «репетитор»/);
+  assert.equal(news5[0].reply_markup.inline_keyboard[0][0].web_app.url, `${base}/app/`);
 
   const from = sent.length;
   await msg(TUTOR, 'Котики');

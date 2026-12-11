@@ -211,12 +211,26 @@ try {
   assert.match(textOf(calls, FLEX_KID), /Запит на урок .*надіслано/);
   assert.match(textOf(calls, TUTOR), /<b>Гліб<\/b> хоче урок/);
   calls = await tap(TUTOR, btn(calls, /^wy:/));
-  assert.match(textOf(calls, FLEX_KID), /записав тебе на урок/);
+  assert.match(textOf(calls, FLEX_KID), /записав тебе на разовий урок/);
   assert.match(textOf(calls, TUTOR), /Записав: Гліб/);
   calls = await msg(TUTOR, 'Учні');
   assert.ok(calls.flatMap((c) => c.reply_markup?.inline_keyboard?.flat() ?? []).some((x) => /Гліб 🔀/.test(x.text)), 'marked in the list');
   assert.match(textOf(await msg(TUTOR, 'Марк без розкладу'), TUTOR), /Марк тепер без постійного часу/);
   step('flexible student: added in one line, books with /book, the tutor confirms, the list marks him; «без розкладу» switches');
+
+  // 6. «Репетиторка» chosen from the one-time question; an existing name in the «new student» shape asks «разовий чи постійний».
+  calls = await tap(TUTOR, 'fm:f');
+  assert.match(textOf(calls, TUTOR), /читатимуть «репетиторка підтвердила»/);
+  assert.match(textOf(await msg(FLEX_KID, 'дякую'), FLEX_KID), /Передав репетиторці\./);
+  calls = await msg(TUTOR, 'Гліб, сб 19:15');
+  assert.match(textOf(calls, TUTOR), /<b>Гліб<\/b> уже є .*разовий, лише цього разу, чи постійний щосуботи\?/);
+  assert.deepEqual(keysOf(calls).map((k) => k.text), ['Разовий урок сб 19:15', 'Зробити постійним щосуботи', 'Ні']);
+  calls = await tap(TUTOR, btn(calls, /^xo:/));
+  assert.match(textOf(calls, TUTOR), /Додав разовий урок: Гліб/);
+  assert.match(textOf(calls, FLEX_KID), /разовий урок <b>сб \S+ 19:15<\/b>/);
+  assert.match(textOf(await msg(TUTOR, 'Тиждень'), TUTOR), /19:15 Гліб \(разовий\)/);
+  assert.match(textOf(await msg(TUTOR, 'Допомога'), TUTOR), /Разовий урок \(лише цього разу, не щотижня\)/);
+  step('form «репетиторка» from the question; «Гліб, сб 19:15» asks разовий/постійний and makes a one-off lesson, labelled in «Тиждень»');
 
   console.log(`\nE2E-CHAT PASSED: ${passed} steps`);
   for (const n of notes) console.log(`note: ${n}`);

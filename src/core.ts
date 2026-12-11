@@ -2,8 +2,10 @@
 import { bdayText, Busy, freeSlots, Hours, hoursOf, isBday, overlaps, plural, toCsv } from './logic';
 import { atDay, DAY_SHORT, dateKey, dayStart, hm, label, minutesOf, parts } from './time';
 import { b, Btn, Cat, Env, esc, kb, send, sendCat } from './tg';
+import { cap, Form, FORM_ASK, formKb, formOf, g as pick, T } from './form';
+import { claimNews, newsMessage, NEWS_V } from './news';
 
-export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null; hours: string | null };
+export type Tutor = { id: number; name: string; work_start: number; work_end: number; dur: number; deadline_h: number; remind_day: number; last_digest: string | null; hours: string | null; form?: string | null };
 /** `dur` is the student's own lesson length; null means the tutor's default. `pair` is the partner's id, `pair_mode` 'each' or 'shared'. */
 export type Student = { id: number; tutor_id: number; name: string; price: number; code: string; balance: number; note: string | null; dur: number | null; icon: string | null; pair: number | null; pair_mode: string | null; bday: string | null };
 /** `dur` is the real length of this lesson in minutes, `icon` the student's icon. `pair` is the pair key when this row is one half of a pair lesson. */
@@ -132,6 +134,13 @@ const withMates = (l: { student_id: number }, rows: { student_id: number; sname:
   return o.length ? ` Урок у парі, з тобою буде ${esc(o.map((x) => firstName(x.sname)).join(', '))}.` : '';
 };
 
+/** "і репетиторка вирішить" after «натисни «Не зможу»»; without a chosen form only "я передам". */
+export const decide = (f: Form) => (f ? `і ${T(f).nom} вирішить` : 'я передам');
+/** What a family reads after «Не зможу» on a pair lesson. */
+export const cantText = (f: Form) => (f
+  ? `Передав ${T(f).dat}. ${pick(f, 'Він', 'Вона', '')} вирішить: провести урок без тебе чи перенести обох. Поки що урок у силі.`
+  : 'Передав. Далі буде одне з двох: урок без тебе або перенос для обох. Поки що урок у силі.');
+
 /** "вт 16:00, чт 17:30" from weekly rows already ordered by weekday. '' for a student without a weekly time. */
 export const schedOf = (r: { weekday: number; time_min: number }[]) => r.map((x) => `${DAY_SHORT[x.weekday]} ${hm(x.time_min)}`).join(', ');
 export async function schedText(env: Env, studentId: number) {
@@ -201,6 +210,28 @@ export function freeFrom(t: Tutor, now: number, busy: BusyRow[], days = 7, excep
   return out;
 }
 
+/** Can a lesson of `dur` minutes start exactly at `ts`: in the future, inside that weekday's hours, overlapping nothing? One query. */
+export async function fitsAt(env: Env, t: Tutor, ts: number, dur: number, now: number): Promise<boolean> {
+  if (!Number.isInteger(ts) || ts <= now || ts >= dayStart(now, 14)) return false;
+  const h = hoursOfTutor(t)[parts(ts).wd], min = minutesOf(ts);
+  if (!h || min < h[0] || min + dur > h[1]) return false;
+  return !(await busyOf(env, t.id, ts - 4 * H, ts + 4 * H)).some((x) => overlaps(x.ts, x.dur, ts, dur));
+}
+/** Start times inside [from, to) every `step` minutes where a lesson of `dur` fits. For «Записати учня разово» on a free range. */
+export async function startsIn(env: Env, t: Tutor, from: number, to: number, dur: number, step: number, now: number): Promise<number[]> {
+  if (!(to > from) || to - from > 16 * H) return [];
+  const h = hoursOfTutor(t)[parts(from).wd], ds = dayStart(from);
+  if (!h) return [];
+  const busy = await busyOf(env, t.id, from - 4 * H, to + 4 * H), out: number[] = [];
+  // The week view draws ranges on the tutor's lesson grid; the real free time may run on until the next lesson or the end of the day.
+  to = Math.max(to, Math.min(atDay(ds, h[1]), ...busy.filter((x) => x.ts >= to).map((x) => x.ts)));
+  for (let ts = from; ts + dur * 60000 <= to; ts += step * 60000) {
+    const min = minutesOf(ts);
+    if (ts > now && dayStart(ts) === ds && min >= h[0] && min + dur <= h[1] && !busy.some((x) => overlaps(x.ts, x.dur, ts, dur))) out.push(ts);
+  }
+  return out;
+}
+
 /** Free start times for a lesson of `dur` minutes (the tutor's default if not given), inside each weekday's working hours. */
 export async function freeFor(env: Env, t: Tutor, now: number, days = 7, except: Except = null, skipDay = 0, dur = t.dur): Promise<number[]> {
   return freeFrom(t, now, await busyOf(env, t.id, dayStart(now, 0), dayStart(now, days)), days, except, skipDay, dur);
@@ -247,25 +278,26 @@ export async function markAbsent(env: Env, t: Tutor, ds: number, now: number): P
   const busy = await busyOf(env, t.id, dayStart(now, 0), dayStart(now, 10));
   const contacts = await contactsOf(env, ls.map((l) => l.student_id));
   const reached: string[] = [], missed: string[] = [], pairs: string[] = [];
+  const f = formOf(t), away = (ts: number) => (f ? `${T(f).gen} не буде ${label(ts)}` : `${label(ts)} уроку не буде`);
   for (const g of collapse(ls)) {
     if (g.members.length > 1) {
       for (const l of g.members)
-        await notifyFrom(env, contacts, l.student_id, `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок у парі не відбудеться і в оплату не рахується. Новий час запропонує репетитор.`);
+        await notifyFrom(env, contacts, l.student_id, `<b>${esc(l.sname)}</b>: ${away(l.start_ts)}. Цей урок у парі не відбудеться і в оплату не рахується. ${f ? `Новий час запропонує ${T(f).nom}.` : 'Про новий час напишу окремо.'}`);
       pairs.push(esc(g.sname));
       continue;
     }
     const l = g;
     const free = freeFrom(t, now, busy, 10, l, ds, l.dur);
     const n = await notifyFrom(env, contacts, l.student_id, free.length
-      ? `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Обери інший день:`
-      : `<b>${esc(l.sname)}</b>: репетитора не буде ${label(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Вільних годин найближчим часом нема, новий час запропонує репетитор.`,
+      ? `<b>${esc(l.sname)}</b>: ${away(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Обери інший день:`
+      : `<b>${esc(l.sname)}</b>: ${away(l.start_ts)}. Цей урок не відбудеться і в оплату не рахується. Вільних годин найближчим часом нема, ${f ? `новий час запропонує ${T(f).nom}` : 'про новий час напишу окремо'}.`,
     free.length ? dayButtons(l.id, free) : undefined);
     (n ? reached : missed).push(esc(l.sname));
   }
   return [
     'Ці уроки не відбудуться і в оплату не підуть.',
     reached.length ? `Написав: ${reached.join(', ')}. Кожен обере новий час, а ти підтвердиш.` : '',
-    missed.length ? `Не підключені до бота, попередь сам: ${missed.join(', ')}.` : '',
+    missed.length ? `Не підключені до бота, попередь особисто: ${missed.join(', ')}.` : '',
     pairs.length ? `Уроки в парі (${pairs.join('; ')}) переносиш ти: тисни на урок у «Тиждень» або напиши «перенеси Марка на ...». Сім'ї я попередив.` : '',
     closed ? `Запити на урок цього дня від учнів без постійного часу (${closed}) закрив, їм написав.` : '',
   ].filter(Boolean).join('\n');
@@ -333,11 +365,11 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
   const l = await getLesson(env, lessonId);
   if (!l || l.status !== 'planned' || l.start_ts <= now) return { ok: false, msg: 'Цього уроку вже нема в розкладі.' };
   const t = (await getTutor(env, l.tutor_id))!;
-  const sib = await siblings(env, l), name = esc(sib.map((x) => x.sname).join(' і '));
-  if (by === 'student' && sib.length > 1) return { ok: false, msg: 'Це урок у парі, сам його не перенесеш. Якщо не зможеш, натисни «Не зможу», і репетитор вирішить.' };
+  const sib = await siblings(env, l), name = esc(sib.map((x) => x.sname).join(' і ')), f = formOf(t);
+  if (by === 'student' && sib.length > 1) return { ok: false, msg: `Це урок у парі, самостійно його не перенесеш. Якщо не зможеш, натисни «Не зможу», ${decide(f)}.` };
   if (newTs <= now) return { ok: false, msg: 'Цей час уже минув.' };
   if (by === 'student' && !l.absent && l.start_ts - now < t.deadline_h * H)
-    return { ok: false, msg: `До уроку менше ніж ${t.deadline_h} год, самому переносити вже запізно. Напиши репетитору напряму.` };
+    return { ok: false, msg: `До уроку менше ніж ${t.deadline_h} год, переносити самостійно вже запізно. Напиши ${f ? `${T(f).dat} ` : ''}напряму.` };
   const busy = await busyOf(env, t.id, newTs - 4 * H, newTs + 4 * H, l);
   if (busy.some((x) => overlaps(x.ts, x.dur, newTs, l.dur))) return { ok: false, msg: `На ${label(newTs)} уже зайнято. Обери інший час.` };
   if (by === 'student' && !(await freeFor(env, t, now, 14, l, 0, l.dur)).includes(newTs)) return { ok: false, msg: 'Цей час недоступний. Обери один із запропонованих.' };
@@ -348,11 +380,11 @@ export async function requestMove(env: Env, lessonId: number, newTs: number, by:
   const yesNo = kb([[b('Так', `ma:${id}`), b('Ні', `md:${id}`)]]);
   if (by === 'student') {
     await sendCat(env, t.id, 'kytsia', `<b>${name}</b> хоче перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>. Киця чекає на твою відповідь.`, yesNo);
-    return { ok: true, msg: `Запит надіслано. Поки репетитор не підтвердить, урок лишається ${label(l.start_ts)}.` };
+    return { ok: true, msg: `Запит надіслано. ${f ? `Поки ${T(f).nom} не підтвердить` : 'Поки перенос не підтверджено'}, урок лишається ${label(l.start_ts)}.` };
   }
   let n = 0;
   for (const x of sib)
-    n += await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: репетитор пропонує перенести урок із ${label(l.start_ts)} на <b>${label(newTs)}</b>.${withMates(x, sib)} Підходить?`, yesNo);
+    n += await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: ${f ? `${T(f).nom} пропонує перенести урок` : 'урок пропонують перенести'} із ${label(l.start_ts)} на <b>${label(newTs)}</b>.${withMates(x, sib)} Підходить?`, yesNo);
   if (!n) {
     await forceMove(env, id);
     return { ok: true, msg: `${name} ще не ${sib.length > 1 ? 'підключені' : 'підключився'} до бота, тому переніс одразу на <b>${label(newTs)}</b>.` };
@@ -444,14 +476,15 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
   const byTutor = actor === t.id;
   if (!byTutor && !(await one(env, 'SELECT 1 x FROM contacts WHERE tg_id = ? AND student_id = ?', actor, l.student_id))) return { ok: false, msg: 'Це не твій урок.' };
   const sib = await siblings(env, l);
-  if (!byTutor && sib.length > 1) return { ok: false, msg: 'Це урок у парі, сам його не скасуєш. Якщо не зможеш, натисни «Не зможу», і репетитор вирішить.' };
+  const f = formOf(t);
+  if (!byTutor && sib.length > 1) return { ok: false, msg: `Це урок у парі, самостійно його не скасуєш. Якщо не зможеш, натисни «Не зможу», ${decide(f)}.` };
   const ids = sib.map((x) => x.id).join(',');
   await env.DB.batch([
     env.DB.prepare(`UPDATE lessons SET status = 'cancelled' WHERE id IN (${ids}) AND status = 'planned'`),
     env.DB.prepare(`UPDATE moves SET status = 'declined' WHERE lesson_id IN (${ids}) AND status = 'pending'`),
   ]);
   if (byTutor) {
-    for (const x of sib) await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: урок ${label(l.start_ts)} скасовано репетитором. В оплату він не рахується.`);
+    for (const x of sib) await notifyStudent(env, x.student_id, `<b>${esc(x.sname)}</b>: урок ${label(l.start_ts)} скасовано${f ? ` ${T(f).ins}` : ''}. В оплату він не рахується.`);
     return { ok: true, ts: l.start_ts, msg: `Скасував урок ${esc(sib.map((x) => x.sname).join(' і '))} ${label(l.start_ts)}.` };
   }
   // On a day the tutor is away nothing is charged, so a late cancel there asks nothing.
@@ -459,7 +492,7 @@ export async function cancelLesson(env: Env, lessonId: number, actor: number, no
   const keys: Btn[][] = late ? [[b('Рахувати', `late:${l.id}:1`), b('Не рахувати', `late:${l.id}:0`)]] : [];
   keys.push([b('Запропонувати вікно', `wo:${l.start_ts / 60000}`)]);
   await send(env, t.id, `<b>${esc(l.sname)}</b> скасував урок ${label(l.start_ts)}.${late ? ` Це менше ніж за ${t.deadline_h} год. Рахувати його в оплату?` : ' Час звільнився, можна запропонувати його іншим.'}`, kb(keys));
-  return { ok: true, msg: `Урок ${label(l.start_ts)} скасовано.${late ? ' Це пізнє скасування, репетитор вирішить, чи рахувати його.' : ''}` };
+  return { ok: true, msg: `Урок ${label(l.start_ts)} скасовано.${late ? ` Це пізнє скасування, ${f ? `${T(f).nom} вирішить` : 'окремо вирішать'}, чи рахувати його.` : ''}` };
 }
 
 /** A member of a pair lesson cannot come. Nothing changes yet: the tutor decides to hold it with one or to move both. */
@@ -471,12 +504,12 @@ export async function cantCome(env: Env, lessonId: number, actor: number, now: n
   if (!others.length) return { ok: false, msg: 'Цей урок уже не в парі. Перенести чи скасувати його можна звичайними кнопками.' };
   // The minute of the report is kept, so the tutor's later choice knows whether it came in time.
   const upd = await run(env, 'UPDATE lessons SET cant = ? WHERE id = ? AND COALESCE(cant, 0) = 0', Math.floor(now / 60000), l.id);
-  if (!upd.meta.changes) return { ok: true, msg: 'Ти вже повідомив. Репетитор вирішить, а я напишу.' };
-  const t = (await getTutor(env, l.tutor_id))!;
+  const t = (await getTutor(env, l.tutor_id))!, f = formOf(t);
+  if (!upd.meta.changes) return { ok: true, msg: f ? `«Не зможу» вже передано. ${cap(T(f).nom)} вирішить, а я напишу.` : '«Не зможу» вже передано. Щойно буде рішення, я напишу.' };
   const late = l.start_ts - now < t.deadline_h * H;
   await sendCat(env, t.id, 'kytsia', `<b>${esc(l.sname)}</b> не зможе на урок у парі ${label(l.start_ts)} (пара: ${esc([l, ...others].map((x) => x.sname).join(' і '))}).${late ? ` Повідомили пізніше ніж за ${t.deadline_h} год.` : ''} Що робимо?`,
     kb([[b(`Провести з одним (${firstName(others[0].sname)})`.slice(0, 40), `p1:${l.id}`)], [b('Перенести обох', `p2:${l.id}`)]]));
-  return { ok: true, msg: 'Передав репетитору. Він вирішить: провести урок без тебе чи перенести обох. Поки що урок у силі.' };
+  return { ok: true, msg: cantText(f) };
 }
 
 /** «Провести з одним»: this member's half is called off, the other half stays. Charged only if the existing late rule says so. */
@@ -489,11 +522,11 @@ export async function holdWithOne(env: Env, lessonId: number, tutorId: number, n
   const upd = await run(env, "UPDATE lessons SET status = 'cancelled' WHERE id = ? AND status = 'planned'", l.id);
   if (!upd.meta.changes) return { ok: false, msg: 'Цей урок уже виправлено.' };
   await run(env, `UPDATE moves SET status = 'declined' WHERE lesson_id IN (${[l.id, ...others.map((x) => x.id)].join(',')}) AND status = 'pending'`);
-  const t = (await getTutor(env, tutorId))!;
+  const t = (await getTutor(env, tutorId))!, f = formOf(t);
   const s = await getStudent(env, l.student_id);
   // Late only when the family said «не зможу» inside the deadline; the tutor's own choice is never charged.
   const late = !!l.cant && l.start_ts - l.cant * 60000 < t.deadline_h * H && accountId(s ?? { id: l.student_id, pair: null, pair_mode: null }) === l.student_id;
-  await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: урок ${label(l.start_ts)} відбудеться без тебе. ${late ? 'Чи рахувати його в оплату, вирішить репетитор, бо попередили пізно.' : 'В оплату він для тебе не рахується.'}`);
+  await notifyStudent(env, l.student_id, `<b>${esc(l.sname)}</b>: урок ${label(l.start_ts)} відбудеться без тебе. ${late ? `Чи рахувати його в оплату, ${f ? `вирішить ${T(f).nom}` : 'вирішать окремо'}, бо попередили пізно.` : 'В оплату він для тебе не рахується.'}`);
   for (const o of others) await notifyStudent(env, o.student_id, `<b>${esc(o.sname)}</b>: урок ${label(l.start_ts)} у силі. ${esc(firstName(l.sname))} цього разу не зможе.`);
   const msg = `Урок ${label(l.start_ts)} проведеш з: ${esc(others.map((x) => x.sname).join(', '))}. ${esc(l.sname)} не буде, ${late ? `попередили пізніше ніж за ${t.deadline_h} год. Рахувати цей урок для ${esc(firstName(l.sname))}?` : 'в оплату не рахую. Обом сім\'ям написав.'}`;
   return { ok: true, msg, markup: late ? kb([[b('Рахувати', `late:${l.id}:1`), b('Не рахувати', `late:${l.id}:0`)]]) : undefined };
@@ -556,7 +589,7 @@ export async function todayText(env: Env, t: Tutor, now: number, pre?: { ls: Les
   const mv = pre ? pre.moves : await pendingMoves(env, t.id);
   const ids = (g: Group) => g.members.map((m) => m.id);
   return `<b>Сьогодні уроків: ${ls.length}</b>\n` + ls.map((l) =>
-    `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${mv.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
+    `${hm(parts(l.start_ts).h * 60 + parts(l.start_ts).mi)} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${l.extra ? ', разовий' : ''}${mv.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
 }
 
 export async function weekText(env: Env, t: Tutor, now: number) {
@@ -611,6 +644,25 @@ export async function cron(env: Env, now: number) {
   await step('finish', () => finishLessons(env, now));
   await step('remind', () => remindAll(env, now, budget));
   await step('digest', () => morningAndEvening(env, now, budget));
+  await step('news', () => sendNews(env, budget));
+}
+
+/** «Що нового» to tutors with students who have not seen this release, as many as this run's messages allow. One select, one batch.
+ *  The claim is conditional, so a tutor who got it from a message at the same moment is not sent it twice. Never to students. */
+async function sendNews(env: Env, budget: Budget) {
+  if (budget.left <= 0) return;
+  const due = await all<Tutor>(env, `SELECT t.* FROM tutors t WHERE EXISTS (SELECT 1 FROM students s WHERE s.tutor_id = t.id AND s.active = 1)
+    AND NOT EXISTS (SELECT 1 FROM kv WHERE k = 'news:' || t.id AND CAST(v AS INTEGER) >= ?) ORDER BY t.id LIMIT ?`, NEWS_V, budget.left);
+  if (!due.length) return;
+  const got = await env.DB.batch([...due.map((t) => claimNews(env, t.id)),
+    // With the form buttons inside the news, the separate form question is not asked later.
+    ...due.filter((t) => t.form === null).map((t) => env.DB.prepare('INSERT OR IGNORE INTO kv(k, v) VALUES(?, ?)').bind(`fq:${t.id}`, String(Date.now())))]);
+  for (let i = 0; i < due.length; i++) {
+    if (!got[i]?.meta?.changes || budget.left <= 0) continue;
+    budget.left--;
+    const m = newsMessage(env, due[i]);
+    await send(env, due[i].id, m.text, m.markup);
+  }
 }
 
 /** Pending moves whose time passed or whose lesson is gone are closed, and whoever asked is told. */
@@ -627,7 +679,7 @@ async function expireMoves(env: Env, now: number, budget: Budget) {
     const what = `перенести урок ${label(r.start_ts!)} на ${label(r.new_ts)}`;
     if (r.by === 'student') {
       if (budget.left < (contacts.get(r.student_id!)?.length ?? 0)) continue;
-      budget.left -= await notifyFrom(env, contacts, r.student_id!, `<b>${esc(r.sname ?? '')}</b>: запит ${what} закрито, репетитор не встиг відповісти. Урок лишився на своєму часі.`);
+      budget.left -= await notifyFrom(env, contacts, r.student_id!, `<b>${esc(r.sname ?? '')}</b>: запит ${what} закрито: відповіді не було вчасно. Урок лишився на своєму часі.`);
     } else if (budget.left > 0) {
       budget.left--;
       await send(env, r.tutor_id!, `<b>${esc(r.sname ?? '')}</b>: на твою пропозицію ${what} ніхто не відповів вчасно. Урок лишився на своєму часі.`);
@@ -728,7 +780,21 @@ async function morningAndEvening(env: Env, now: number, budget: Budget) {
   ]);
   if (D.length) {
     const data = await digestData(env, D.map((t) => t.id), now);
-    for (const t of D) { const d = digestText(env, t, now, data); if (d) await send(env, t.id, d.text, d.markup); }
+    // A tutor who has not chosen «репетиторка» or «репетитор» gets the question under this digest, once (one query, only when needed).
+    const open = D.filter((t) => t.form === null);
+    const asked = open.length ? new Set((await all<{ k: string }>(env, `SELECT k FROM kv WHERE k IN (${open.map((t) => `'fq:${Number(t.id)}'`).join(',')})`)).map((r) => r.k)) : new Set<string>();
+    const ask: number[] = [];
+    for (const t of D) {
+      const d = digestText(env, t, now, data);
+      if (!d) continue;
+      if (t.form === null && !asked.has(`fq:${t.id}`)) {
+        ask.push(t.id);
+        d.text += `\n\n${FORM_ASK}`;
+        d.markup = { inline_keyboard: [...((d.markup as any)?.inline_keyboard ?? []), ...formKb('fm').inline_keyboard] };
+      }
+      await send(env, t.id, d.text, d.markup);
+    }
+    if (ask.length) await env.DB.batch(ask.map((id) => env.DB.prepare('INSERT OR IGNORE INTO kv(k, v) VALUES(?, ?)').bind(`fq:${id}`, String(now))));
   }
   if (W.length) {
     const rows = await wrapRows(env, W.map((t) => t.id), now);
@@ -784,7 +850,7 @@ function digestText(env: Env, t: Tutor, now: number, all_: DigestData): { text: 
   const today = collapse(notOver(own, now));
   const ids = (g: Group) => g.members.map((m) => m.id);
   const head = !ls.length ? 'Сьогодні уроків нема.' : !today.length ? 'Сьогодні уроків більше нема.' : `<b>Сьогодні уроків: ${today.length}</b>\n` + today.map((l) =>
-    `${hm(minutesOf(l.start_ts))} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${moves.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
+    `${hm(minutesOf(l.start_ts))} ${esc(groupName(l))}${durMark(l, t)}${cantMark(l)}${l.extra ? ', разовий' : ''}${moves.some((m) => ids(l).includes(m.lesson_id)) ? ', просить перенести' : ''}${l.confirmed ? ' ✓' : ''}`).join('\n');
   return { text: `<b>${hello(parts(now).h)}</b>\n${head}${party.length ? `\n\n${party.join('\n')}` : ''}${need.length ? `\n\n<b>Потребує уваги</b>\n${need.join('\n')}` : ''}`, markup: appButton(env, 'Відкрити Дзвоник') };
 }
 /** The digest of one tutor right now (null when there is nothing to say). */
@@ -853,10 +919,11 @@ export async function addExtra(env: Env, t: Tutor, s: Student, ts: number, both:
     made.push(r.meta.last_row_id);
   }
   if (how !== 'tutor') {
-    await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: записав тебе на урок <b>${label(ts)}</b>, репетитор підтвердив. Нагадаю за день і за годину. Перенести чи скасувати можна, як і будь-який урок.`);
+    const f = formOf(t);
+    await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: записав тебе на разовий урок <b>${label(ts)}</b>, ${pick(f, 'репетитор підтвердив', 'репетиторка підтвердила', 'урок підтверджено')}. Нагадаю за день і за годину. Перенести чи скасувати можна, як і будь-який урок.`);
     return { ok: true, ts, msg: `Записав: ${esc(s.name)}, <b>${label(ts)}</b>. Це разовий урок: нагадування, «Буду», перенос і оплата як завжди.` };
   }
-  for (const x of who) await notifyStudent(env, x.id, `<b>${esc(x.name)}</b>: додатковий урок <b>${label(ts)}</b>.${withMates({ student_id: x.id }, who.map((y) => ({ student_id: y.id, sname: y.name })))}`);
+  for (const x of who) await notifyStudent(env, x.id, `<b>${esc(x.name)}</b>: разовий урок <b>${label(ts)}</b>.${withMates({ student_id: x.id }, who.map((y) => ({ student_id: y.id, sname: y.name })))}`);
   return { ok: true, ts, msg: `Додав разовий урок: ${esc(who.map((x) => x.name).join(' і '))}, <b>${label(ts)}</b>. Постійний розклад не змінився.` };
 }
 
@@ -921,13 +988,13 @@ export async function claimOffer(env: Env, offerId: number, sid: number, kind: '
   if (!upd.meta.changes) return { ok: false, msg: 'Вже зайнято: це вікно взяв хтось інший.' };
   if (kind === 'extra') {
     await sendCat(env, t.id, 'kytsia', `<b>${esc(s.name)}</b> бере вікно <b>${whenAt(o.ts)}</b> як додатковий урок (${dur} хв). Підтвердити?`, kb([[b('Так', `wy:${o.id}`), b('Ні', `wn:${o.id}`)]]));
-    return { ok: true, msg: `Вікно твоє! Урок ${whenAt(o.ts)} з'явиться, щойно репетитор підтвердить.` };
+    return { ok: true, msg: `Вікно твоє! Урок ${whenAt(o.ts)} з'явиться, щойно ${formOf(t) ? `${T(formOf(t)).nom} підтвердить` : 'його підтвердять'}.` };
   }
   await run(env, "UPDATE moves SET status = 'declined' WHERE lesson_id = ? AND status = 'pending'", lesson!.id);
   const mv = await run(env, 'INSERT INTO moves(lesson_id, new_ts, by, created) VALUES(?,?,?,?)', lesson!.id, o.ts, 'student', now);
   await run(env, 'UPDATE offers SET move_id = ? WHERE id = ?', mv.meta.last_row_id, o.id);
   await sendCat(env, t.id, 'kytsia', `<b>${esc(s.name)}</b> хоче перенести урок із ${label(lesson!.start_ts)} у вікно <b>${label(o.ts)}</b>. Киця чекає на твою відповідь.`, kb([[b('Так', `ma:${mv.meta.last_row_id}`), b('Ні', `md:${mv.meta.last_row_id}`)]]));
-  return { ok: true, msg: `Вікно твоє! Поки репетитор не підтвердить, урок лишається ${label(lesson!.start_ts)}.` };
+  return { ok: true, msg: `Вікно твоє! ${formOf(t) ? `Поки ${T(formOf(t)).nom} не підтвердить` : 'Поки перенос не підтверджено'}, урок лишається ${label(lesson!.start_ts)}.` };
 }
 
 /** The tutor answers a claim for an extra lesson. A «ні» opens the window again for the others. */
@@ -938,7 +1005,7 @@ export async function confirmOffer(env: Env, offerId: number, yes: boolean, tuto
   if (o.kind === 'book') return answerBooking(env, o, s, t, yes, now);
   if (!yes || !s || o.ts <= now) {
     await run(env, "UPDATE offers SET status = CASE WHEN ts > ? THEN 'open' ELSE 'closed' END, sid = NULL, kind = NULL, dur = NULL WHERE id = ? AND status = 'claimed'", now, o.id);
-    if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор не підтвердив додатковий урок ${whenAt(o.ts)}.`);
+    if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: ${pick(formOf(t), 'репетитор не підтвердив разовий урок', 'репетиторка не підтвердила разовий урок', 'разовий урок не підтверджено:')} ${whenAt(o.ts)}.`);
     return { ok: true, msg: o.ts <= now ? 'Цей час уже минув.' : 'Відхилив. Вікно знову вільне для інших.' };
   }
   const upd = await run(env, "UPDATE offers SET status = 'taken' WHERE id = ? AND status = 'claimed'", o.id);
@@ -972,7 +1039,7 @@ async function markAway(env: Env, t: Tutor, ds: number, now: number): Promise<nu
   const contacts = await contactsOf(env, gone.map((g) => g.sid));
   const names = await all<{ id: number; name: string }>(env, `SELECT id, name FROM students WHERE id IN (${[...new Set(gone.map((g) => g.sid))].join(',')})`);
   for (const g of gone)
-    await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: репетитора не буде ${label(g.ts).slice(0, 8)}, тому запит на урок ${label(g.ts)} закрито. Обери інший час.`, bookKb(g.sid));
+    await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: ${formOf(t) ? `${T(formOf(t)).gen} не буде ${label(g.ts).slice(0, 8)}` : `${label(g.ts).slice(0, 8)} уроків не буде`}, тому запит на урок ${label(g.ts)} закрито. Обери інший час.`, bookKb(g.sid));
   return gone.length;
 }
 /** Kyiv day starts the tutor will be away: days said with «мене не буде» and days that have lessons marked so. One query. */
@@ -996,13 +1063,13 @@ export async function bookSlots(env: Env, t: Tutor, dur: number, now: number): P
 
 /** Can this student book at all? Only a student without a weekly time and outside a pair. */
 export async function bookCheck(env: Env, s: Student): Promise<{ ok: boolean; msg: string; t?: Tutor }> {
-  if (s.pair) return { ok: false, msg: 'Урок у парі призначає репетитор. Напиши йому сюди, я передам.' };
-  if ((await regularOf(env, s.id)).length) return { ok: false, msg: 'У тебе постійний розклад, тож урок сам не обираєш. Щоб перенести урок, натисни «Перенести». Додатковий урок узгодь із репетитором.' };
-  const t = await getTutor(env, s.tutor_id);
-  return t ? { ok: true, msg: '', t } : { ok: false, msg: 'Репетитора не знайшов.' };
+  const t = await getTutor(env, s.tutor_id), f = formOf(t);
+  if (s.pair) return { ok: false, msg: f ? `Урок у парі призначає ${T(f).nom}. Напиши ${pick(f, 'йому', 'їй', '')} сюди, я передам.` : 'Урок у парі призначають окремо. Напиши сюди, я передам.' };
+  if ((await regularOf(env, s.id)).length) return { ok: false, msg: `У тебе постійний розклад, тож урок самостійно не обираєш. Щоб перенести урок, натисни «Перенести». ${f ? `Додатковий урок узгодь із ${T(f).ins}.` : 'Додатковий урок узгодь окремо: напиши сюди, я передам.'}` };
+  return t ? { ok: true, msg: '', t } : { ok: false, msg: 'Розклад не знайшов.' };
 }
 /** The rule a student reads before picking. */
-export const bookRule = (t: Tutor) => `Обрати урок можна щонайменше за ${t.deadline_h} год до початку і не далі ніж на 14 днів уперед. Урок з'явиться, коли репетитор підтвердить.`;
+export const bookRule = (t: Tutor) => `Обрати урок можна щонайменше за ${t.deadline_h} год до початку і не далі ніж на 14 днів уперед. Урок з'явиться, ${formOf(t) ? `коли ${T(formOf(t)).nom} підтвердить` : 'після підтвердження'}.`;
 
 /** Waiting booking requests of a student. */
 export const bookingsOf = (env: Env, sid: number, now: number) =>
@@ -1024,8 +1091,8 @@ export async function requestBooking(env: Env, sid: number, ts: number, actor: n
   if (ts < now + t.deadline_h * H) return { ok: false, msg: `Урок можна обрати щонайменше за ${t.deadline_h} год до початку. Обери пізніший час.` };
   if (ts >= dayStart(now, 14)) return { ok: false, msg: 'Записатись можна лише на найближчі 14 днів.' };
   const waiting = await bookingsOf(env, sid, now);
-  if (waiting.length >= BOOK_MAX) return { ok: false, msg: `У тебе вже ${BOOK_MAX} запити чекають на відповідь репетитора. Дочекайся відповіді або скасуй один із них.` };
-  if (!(await bookSlots(env, t, dur, now)).includes(ts)) return { ok: false, msg: 'Цей час уже зайнятий: хтось записався раніше або репетитор зайнятий. Обери інший.' };
+  if (waiting.length >= BOOK_MAX) return { ok: false, msg: `У тебе вже ${BOOK_MAX} запити чекають на відповідь${formOf(t) ? ` ${T(formOf(t)).gen}` : ''}. Дочекайся відповіді або скасуй один із них.` };
+  if (!(await bookSlots(env, t, dur, now)).includes(ts)) return { ok: false, msg: 'Цей час уже зайнятий: хтось записався раніше або він більше не вільний. Обери інший.' };
   const end = ts + dur * 60000;
   // One statement: nothing overlaps, and the student has fewer than BOOK_MAX waiting. A second request for the same hour fails here.
   const ins = await run(env, `INSERT INTO offers(tutor_id, ts, gap, status, sid, kind, dur, created) SELECT ?, ?, ?, 'claimed', ?, 'book', ?, ?
@@ -1040,7 +1107,7 @@ export async function requestBooking(env: Env, sid: number, ts: number, actor: n
   }
   const id = ins.meta.last_row_id;
   await sendCat(env, t.id, 'kytsia', `<b>${esc(s.name)}</b> хоче урок <b>${whenAt(ts)}</b> (${dur} хв). Учень без постійного часу, обрав сам. Записати?`, kb([[b('Так', `wy:${id}`), b('Ні', `wn:${id}`)]]));
-  return { ok: true, msg: `Запит на урок <b>${label(ts)}</b> надіслано. Тримаю цей час за тобою, поки репетитор не відповість. Напишу, щойно він підтвердить.` };
+  return { ok: true, msg: `Запит на урок <b>${label(ts)}</b> надіслано. Тримаю цей час за тобою, ${formOf(t) ? `поки ${T(formOf(t)).nom} не відповість. Напишу, щойно ${pick(formOf(t), 'він', 'вона', '')} підтвердить` : 'поки не буде відповіді. Напишу, щойно урок підтвердять'}.` };
 }
 
 /** «Так» or «Ні» on a booking request. A yes makes it a one-off lesson; a no frees the hour. Once only. */
@@ -1048,7 +1115,7 @@ async function answerBooking(env: Env, o: Offer, s: Student | null, t: Tutor, ye
   if (!yes || !s || o.ts <= now) {
     const upd = await run(env, "UPDATE offers SET status = 'closed' WHERE id = ? AND status = 'claimed'", o.id);
     if (!upd.meta.changes) return { ok: false, msg: 'Цей запит уже закрито.' };
-    if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: репетитор не підтвердив урок ${label(o.ts)}. Обери, будь ласка, інший час.`, bookKb(s.id));
+    if (s) await notifyStudent(env, s.id, `<b>${esc(s.name)}</b>: ${pick(formOf(t), 'репетитор не підтвердив урок', 'репетиторка не підтвердила урок', 'урок не підтверджено:')} ${label(o.ts)}. Обери, будь ласка, інший час.`, bookKb(s.id));
     return { ok: true, msg: o.ts <= now ? 'Цей час уже минув, запит закрито.' : `Відхилив. Час звільнився, ${esc(s?.name ?? 'учень')} обере інший.` };
   }
   const upd = await run(env, "UPDATE offers SET status = 'taken' WHERE id = ? AND status = 'claimed'", o.id);
@@ -1080,6 +1147,6 @@ async function expireBookings(env: Env, now: number, budget: Budget) {
   const names = await all<{ id: number; name: string }>(env, `SELECT id, name FROM students WHERE id IN (${[...new Set(gone.map((g) => g.sid))].join(',')})`);
   for (const g of gone) {
     if (budget.left < (contacts.get(g.sid)?.length ?? 0)) continue;
-    budget.left -= await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: запит на урок ${label(g.ts)} закрито, репетитор не встиг відповісти. Обери інший час.`, bookKb(g.sid));
+    budget.left -= await notifyFrom(env, contacts, g.sid, `<b>${esc(names.find((n) => n.id === g.sid)?.name ?? '')}</b>: запит на урок ${label(g.ts)} закрито: відповіді не було вчасно. Обери інший час.`, bookKb(g.sid));
   }
 }

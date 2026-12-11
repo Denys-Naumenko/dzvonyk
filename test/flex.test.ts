@@ -162,7 +162,7 @@ describe('booking', () => {
     expect((await state(T)).bookings).toEqual([expect.objectContaining({ name: 'Марк', dur: 60 })]);
     // «Так»: a normal one-off lesson; a second «Так» does nothing.
     cs = await tap(yes);
-    expect(texts(cs, MARK_KID)).toMatch(/записав тебе на урок <b>вт 15\.12 14:00<\/b>, репетитор підтвердив/);
+    expect(texts(cs, MARK_KID)).toMatch(/записав тебе на разовий урок <b>вт 15\.12 14:00<\/b>, урок підтверджено/);
     expect(texts(await tap(yes))).toMatch(/уже закрито/);
     const l = await q("SELECT * FROM lessons WHERE student_id = ? AND status = 'planned'", mark);
     expect(l).toHaveLength(1);
@@ -187,7 +187,7 @@ describe('booking', () => {
     let cs = await tap(`bs:${mark}:${ts / 60000}`, MARK_KID);
     const no = keys(cs).find((k) => k.startsWith('wn:'))!;
     cs = await tap(no);
-    expect(texts(cs, MARK_KID)).toMatch(/не підтвердив урок чт 17\.12 15:00/);
+    expect(texts(cs, MARK_KID)).toMatch(/урок не підтверджено: чт 17\.12 15:00/);
     expect(keys(cs)).toContain(`bk:${mark}`);
     expect((await act(MARK_KID, { a: 'bookslots', sid: mark })).slots.map((x: any) => x.ts)).toContain(ts);
     expect(await q("SELECT * FROM lessons WHERE student_id = ? AND start_ts = ?", mark, ts)).toHaveLength(0);
@@ -235,7 +235,7 @@ describe('booking', () => {
     const cs = calls.length;
     const out = (await act(T, { a: 'absent', ds: at(24, 0) })).msg;
     expect(out).toMatch(/без постійного часу \(1\) закрив/);
-    expect(texts(calls.slice(cs), MARK_KID)).toMatch(/репетитора не буде .*запит на урок чт 24\.12 12:00 закрито/);
+    expect(texts(calls.slice(cs), MARK_KID)).toMatch(/чт 24\.12 уроків не буде, тому запит на урок чт 24\.12 12:00 закрито/);
     const free = (await act(MARK_KID, { a: 'bookslots', sid: mark })).slots.map((x: any) => x.ts);
     expect(free.some((x: number) => x >= at(24, 0) && x < at(25, 0))).toBe(false);
   });
@@ -244,7 +244,7 @@ describe('booking', () => {
     vi.setSystemTime(w.ts + 60000);
     const n = calls.length;
     await cron(env, Date.now());
-    expect(texts(calls.slice(n), MARK_KID)).toMatch(/закрито, репетитор не встиг відповісти/);
+    expect(texts(calls.slice(n), MARK_KID)).toMatch(/закрито: відповіді не було вчасно/);
     expect((await q('SELECT status FROM offers WHERE id = ?', w.id))[0].status).toBe('closed');
   });
 });
