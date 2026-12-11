@@ -391,6 +391,176 @@ try {
   assert.deepEqual(Object.keys(sk.students[0]).sort(), ['days', 'done', 'first', 'icon', 'id', 'level', 'months', 'name', 'noshow', 'streak', 'tutor']);
   assert.ok(!/Петро|price|balance|earned|heat|weeks|hours/.test(JSON.stringify(sk)), 'a student sees neither other students nor money');
 
+  // ---------- Pair lessons, free windows, birthdays (tutor 21) ----------
+  const T3 = 21, JAN_KID = 22, EVA_KID = 23, LILA_KID = 24, MAX_KID = 25, NINA_KID = 26;
+  const btnOf = (calls, re) => calls.flatMap((c) => c.reply_markup?.inline_keyboard?.flat() ?? []).map((x) => x.callback_data).find((d) => re.test(d));
+  const wd4 = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(Date.now() + 4 * 86400000).getDay()];
+  await msg(T3, '/start'); await tap(T3, 'role:t');
+  const codeOf = (out) => /start=(\w+)/.exec(out)[1];
+  const janCode = codeOf(textOf(await msg(T3, `Ян, ${wd4} 15:00, 400`), T3));
+  const evaCode = codeOf(textOf(await msg(T3, `Ева, ${wd4} 18:00, 500`), T3));
+  await msg(JAN_KID, `/start ${janCode}`); await msg(EVA_KID, `/start ${evaCode}`);
+  assert.equal((await msg(T3, 'Ева помітка: секрет-нотатка')).length > 0, true);
+  // Mode "кожен за себе".
+  calls = await msg(T3, 'пара Ян і Ева');
+  assert.match(textOf(calls, T3), /Як платять\?/, 'a pair asks how they pay');
+  const prE = btnOf(calls, /^pr:\d+:\d+:e$/);
+  assert.ok(prE && btnOf(calls, /^pr:\d+:\d+:s$/), 'both payment modes are offered as buttons');
+  calls = await tap(T3, prE);
+  assert.match(textOf(calls, T3), /тепер пара, кожен платить за себе/);
+  assert.match(textOf(calls, EVA_KID), /з тобою буде Ян/, 'the family is told who the partner is');
+  st = await state(T3);
+  const jan = st.students.find((s) => s.name === 'Ян'), eva = st.students.find((s) => s.name === 'Ева');
+  assert.equal(eva.sched, jan.sched, 'the partner takes the hours of the first one');
+  assert.deepEqual([jan.pair.name, eva.pair.name, jan.pair.mode], ['Ева', 'Ян', 'each']);
+  const pairItems = st.days.flatMap((d) => d.items).filter((i) => i.members);
+  assert.ok(pairItems.length >= 1 && pairItems.every((i) => i.members.length === 2 && i.name === 'Ян і Ева'), 'a pair lesson is one row with both names');
+  assert.ok(!st.days.flatMap((d) => d.items).some((i) => i.kind === 'lesson' && !i.members && /Ян|Ева/.test(i.name)), 'no half rows');
+  assert.match(textOf(await msg(T3, `Тім, ${wd4} 15:30, 300`), T3), /уже стоїть/, 'anyone else still clashes with the pair');
+  // Mode "один рахунок на пару", added in one line.
+  calls = await msg(T3, `Ліля і Макс, ${wd4} 19:00, 600`);
+  assert.ok(btnOf(calls, /^pa:s$/), 'one line with two names offers a pair, never silently');
+  calls = await tap(T3, 'pa:s');
+  assert.match(textOf(calls, T3), /один рахунок на пару/);
+  const [lilaCode, maxCode] = [...textOf(calls, T3).matchAll(/start=(\w+)/g)].map((m) => m[1]);
+  await msg(LILA_KID, `/start ${lilaCode}`); await msg(MAX_KID, `/start ${maxCode}`);
+  st = await state(T3);
+  const lila = st.students.find((s) => s.name === 'Ліля'), max = st.students.find((s) => s.name === 'Макс');
+  assert.deepEqual([lila.pair.mode, max.account, lila.account], ['shared', lila.id, lila.id], 'the account of a shared pair is the first member');
+  assert.ok(st.days.flatMap((d) => d.items).some((i) => i.name === 'Ліля і Макс' && i.mode === 'shared'));
+  // Privacy: a pair member sees the partner's first name only.
+  const sJan = await state(JAN_KID), raw = JSON.stringify(sJan);
+  assert.equal(sJan.students.length, 1);
+  assert.equal(sJan.students[0].pair.with, 'Ева');
+  assert.equal(sJan.students[0].price, 400);
+  assert.ok(!/секрет|"price":500|bday|"note"/.test(raw) && !raw.includes(evaCode), "no partner's note, price, link or birthday");
+  assert.ok(sJan.students[0].lessons.some((l) => l.pair === 'Ева'), 'a lesson says who is in the pair');
+  assert.equal((await state(MAX_KID)).students[0].balance, 0);
+  // A pair member cannot move or cancel alone.
+  const rows = () => sql(`SELECT id, student_id, start_ts, origin_ts, status, pair, cant FROM lessons WHERE tutor_id = ${T3} ORDER BY origin_ts, student_id`);
+  let ls3 = rows();
+  const wk = (sid, n) => ls3.filter((l) => l.student_id === sid)[n];
+  assert.equal((await actAs(EVA_KID, { a: 'cancel', id: wk(eva.id, 0).id })).ok, false, 'a member cannot cancel the pair lesson');
+  assert.deepEqual((await actAs(EVA_KID, { a: 'slots', id: wk(eva.id, 0).id })).slots, [], 'nor get hours to move it');
+  calls = await tap(EVA_KID, `mv:${wk(eva.id, 0).id}`);
+  assert.ok(calls.some((c) => c.method === 'answerCallbackQuery' && /у парі/.test(c.text)), 'the chat button says why');
+  assert.equal(wk(jan.id, 0).pair, Math.min(jan.id, eva.id), 'both rows carry the pair key');
+  // Reminders: each family gets one, naming the partner.
+  const soon = Date.now() + 20 * 3600000;
+  sql(`UPDATE lessons SET start_ts = ${soon}, r24 = 0 WHERE id IN (${wk(jan.id, 0).id}, ${wk(eva.id, 0).id})`);
+  const before = sent.length;
+  assert.equal((await fetch(`${base}/__scheduled?cron=*`)).status, 200);
+  await sleep(1500);
+  const rem = sent.slice(before);
+  assert.match(textOf(rem, JAN_KID), /нагадую про урок.*з тобою буде Ева/s);
+  assert.match(textOf(rem, EVA_KID), /нагадую про урок.*з тобою буде Ян/s);
+  assert.ok(btnOf(rem.filter((c) => c.chat_id === JAN_KID), /^nz:/), 'the reminder has «Не зможу»');
+  assert.equal(rem.filter((c) => c.chat_id === JAN_KID && /нагадую/.test(c.text ?? '')).length, 1, 'one reminder per family');
+  // Ян cannot come; the tutor holds it with Ева.
+  calls = await tap(JAN_KID, `nz:${wk(jan.id, 0).id}`);
+  assert.match(textOf(calls, T3), /не зможе на урок у парі/);
+  assert.ok(btnOf(calls, /^p1:/) && btnOf(calls, /^p2:/), 'the tutor gets both choices');
+  st = await state(T3);
+  assert.ok(st.days.flatMap((d) => d.items).some((i) => i.members?.some((m) => m.cant && m.name === 'Ян')), 'the week shows who cannot come');
+  calls = await tap(T3, `p1:${wk(jan.id, 0).id}`);
+  assert.match(textOf(calls, EVA_KID), /у силі/);
+  ls3 = rows();
+  assert.deepEqual([wk(jan.id, 0).status, wk(eva.id, 0).status], ['cancelled', 'planned'], 'held with one: only the absent half is off');
+  // Charging per mode when lessons end.
+  sql(`UPDATE lessons SET start_ts = ${Date.now() - 3 * 3600000} WHERE id IN (${wk(eva.id, 0).id}, ${wk(lila.id, 0).id}, ${wk(max.id, 0).id})`);
+  assert.equal((await fetch(`${base}/__scheduled?cron=*`)).status, 200);
+  await sleep(1500);
+  st = await state(T3);
+  const bal = (id) => st.students.find((s) => s.id === id).balance;
+  assert.deepEqual([bal(jan.id), bal(eva.id)], [0, -1], 'each pays for self: the absent one is not charged');
+  assert.deepEqual([bal(lila.id), bal(max.id)], [-1, 0], 'one account: the pair lesson is charged once');
+  assert.equal(st.money.done, kyivMonth(Date.now() - 3 * 3600000) === kyivMonth(Date.now()) ? 2 : st.money.done, 'a pair lesson is one lesson in the month');
+  // «Не відбувся» per member: the shared account is refunded only when no half is still held.
+  assert.equal((await actAs(T3, { a: 'undo', id: wk(max.id, 0).id })).ok, true);
+  assert.equal((await state(T3)).students.find((s) => s.id === lila.id).balance, -1, 'one half undone: the pair still had a lesson');
+  assert.equal((await actAs(T3, { a: 'undo', id: wk(lila.id, 0).id })).ok, true);
+  assert.equal((await state(T3)).students.find((s) => s.id === lila.id).balance, 0, 'both halves undone: refunded once');
+  assert.equal((await actAs(T3, { a: 'undo', id: wk(eva.id, 0).id })).ok, true);
+  // «Учня не було» per member on a lesson in progress.
+  sql(`UPDATE lessons SET start_ts = ${Date.now() - 10 * 60000} WHERE id IN (${wk(jan.id, 1).id}, ${wk(eva.id, 1).id})`);
+  assert.equal((await actAs(T3, { a: 'noshow', id: wk(jan.id, 1).id })).ok, true);
+  st = await state(T3);
+  assert.deepEqual([bal(jan.id), bal(eva.id)], [-1, 0], 'a no-show charges only that member');
+  sql(`UPDATE lessons SET start_ts = ${Date.now() - 3 * 3600000} WHERE id IN (${wk(jan.id, 1).id}, ${wk(eva.id, 1).id})`);
+  assert.equal((await fetch(`${base}/__scheduled?cron=*`)).status, 200);
+  await sleep(1500);
+  st = await state(T3);
+  assert.deepEqual([bal(jan.id), bal(eva.id)], [-1, -1], 'the other member is charged when the lesson ends, the no-show not twice');
+  const s3 = await (await fetch(`${base}/api/stats`, { headers: { 'x-init-data': initData(T3) } })).json();
+  assert.equal(s3.lessons, 1, 'a pair lesson is one lesson of tutor time');
+  assert.deepEqual([s3.students.find((x) => x.id === jan.id).noshow, s3.students.find((x) => x.id === eva.id).done], [1, 1], 'and counts for each student');
+  // Макс cannot come; the tutor moves both, and it moves after both families say yes.
+  ls3 = rows();
+  const lilaW = ls3.filter((l) => l.student_id === lila.id && l.status === 'planned')[0], maxW = ls3.find((l) => l.student_id === max.id && l.origin_ts === lilaW.origin_ts);
+  calls = await tap(MAX_KID, `nz:${maxW.id}`);
+  assert.ok(btnOf(calls, /^p2:/));
+  calls = await tap(T3, `p2:${maxW.id}`);
+  assert.ok(btnOf(calls, /^dd:/), '«Перенести обох» opens the normal move flow');
+  st = await state(T3);
+  const freeTs = st.days.slice(1).flatMap((d) => d.items).filter((i) => i.kind === 'free').map((i) => i.ts);
+  const target = freeTs[0];
+  calls = await tap(T3, `ms:${maxW.id}:${target / 60000}`);
+  assert.match(textOf(calls, T3), /від обох сімей/);
+  const mvId = +btnOf(calls, /^mf:/).split(':')[1];
+  assert.ok(btnOf(calls.filter((c) => c.chat_id === LILA_KID), /^ma:/) && btnOf(calls.filter((c) => c.chat_id === MAX_KID), /^ma:/), 'both families are asked');
+  await tap(LILA_KID, `ma:${mvId}`);
+  assert.equal(sql(`SELECT start_ts FROM lessons WHERE id = ${lilaW.id}`)[0].start_ts, lilaW.start_ts, 'one yes is not enough');
+  calls = await tap(MAX_KID, `ma:${mvId}`);
+  assert.deepEqual(sql(`SELECT start_ts, cant FROM lessons WHERE id IN (${lilaW.id}, ${maxW.id})`).map((r) => [r.start_ts, r.cant]), [[target, 0], [target, 0]], 'both halves moved together');
+  // Unpair.
+  calls = await msg(T3, 'розпарувати Ян');
+  calls = await tap(T3, btnOf(calls, /^up:/));
+  assert.match(textOf(calls, T3), /Розпарував/);
+  st = await state(T3);
+  assert.equal(st.students.find((s) => s.id === jan.id).pair, null);
+  assert.equal(st.students.find((s) => s.id === eva.id).sched, '', 'the other one waits for new hours');
+
+  // Free window: two families race, exactly one wins, the tutor confirms.
+  const ninaCode = codeOf(textOf(await msg(T3, `Ніна, ${wd4} 10:00, 350`), T3));
+  await msg(NINA_KID, `/start ${ninaCode}`);
+  const nina = (await state(T3)).students.find((s) => s.name === 'Ніна');
+  st = await state(T3);
+  const winTs = st.days.slice(2).flatMap((d) => d.items).filter((i) => i.kind === 'free')[0].ts;
+  let r3 = await actAs(T3, { a: 'window', ts: winTs });
+  assert.equal(r3.ok, true, r3.msg);
+  const oid = sql(`SELECT MAX(id) id FROM offers WHERE tutor_id = ${T3}`)[0].id;
+  const offerTo = sent.filter((c) => /звільнилось місце/i.test(c.text ?? '')).map((c) => c.chat_id);
+  assert.ok([JAN_KID, NINA_KID, LILA_KID].every((k) => offerTo.includes(k)), 'connected families got the window');
+  assert.ok((await state(T3)).days.flatMap((d) => d.offers).some((o) => o.id === oid && o.status === 'open'), 'the week shows the open window');
+  const raceFrom = sent.length;
+  await Promise.all([tap(JAN_KID, `wb:${oid}:${jan.id}`), tap(NINA_KID, `wb:${oid}:${nina.id}`)]);
+  await sleep(800);
+  const o = sql(`SELECT status, sid FROM offers WHERE id = ${oid}`)[0];
+  assert.equal(o.status, 'claimed');
+  assert.ok([jan.id, nina.id].includes(o.sid));
+  const lost = sent.slice(raceFrom).filter((c) => c.method === 'answerCallbackQuery' && /зайнято/.test(c.text ?? ''));
+  assert.equal(lost.length, 1, 'exactly one of the two loses');
+  calls = await tap(LILA_KID, `wb:${oid}:${lila.id}`);
+  assert.ok(calls.some((c) => c.method === 'answerCallbackQuery' && /зайнято/.test(c.text)), 'a later tap gets «вже зайнято»');
+  await tap(T3, `wy:${oid}`);
+  assert.equal(sql(`SELECT COUNT(*) n FROM lessons WHERE student_id = ${o.sid} AND start_ts = ${winTs} AND extra = 1 AND status = 'planned'`)[0].n, 1, 'the winner got the lesson');
+  assert.equal(sql(`SELECT status FROM offers WHERE id = ${oid}`)[0].status, 'taken');
+  // Withdraw.
+  const win2 = (await state(T3)).days.slice(3).flatMap((d) => d.items).filter((i) => i.kind === 'free')[0].ts;
+  r3 = await actAs(T3, { a: 'window', ts: win2, sids: [nina.id] });
+  assert.equal(r3.ok, true);
+  const oid2 = sql(`SELECT MAX(id) id FROM offers WHERE tutor_id = ${T3}`)[0].id;
+  assert.equal((await actAs(T3, { a: 'withdraw', id: oid2 })).ok, true);
+  calls = await tap(NINA_KID, `wb:${oid2}:${nina.id}`);
+  assert.ok(calls.some((c) => c.method === 'answerCallbackQuery' && /зайнято|неактуальне/.test(c.text)), 'a withdrawn window cannot be taken');
+  assert.equal((await actAs(NINA_KID, { a: 'window', ts: win2 })).ok, false, 'a student cannot send windows');
+
+  // Birthdays: tutor-only.
+  assert.match(textOf(await msg(T3, 'Ніна день народження 14.03'), T3), /14\.03|14 берез/);
+  assert.equal((await state(T3)).students.find((s) => s.id === nina.id).bday, '14.03');
+  assert.ok(!/14\.03|bday|03-14/.test(JSON.stringify(await state(NINA_KID))), 'the family does not see the birthday field');
+  assert.equal((await actAs(T3, { a: 'edit', id: nina.id, name: 'Ніна', price: 350, bday: '31.02' })).ok, false, 'a wrong date is refused');
+
   const from = sent.length;
   await msg(TUTOR, 'Котики');
   await sleep(1500);
@@ -400,7 +570,7 @@ try {
   console.error('E2E FAILED\n', e);
   process.exitCode = 1;
 } finally {
-  if (process.env.KEEP) { console.log(`TUTOR ${base}/app/#tgWebAppData=${encodeURIComponent(initData(1))}\nKID ${base}/app/#tgWebAppData=${encodeURIComponent(initData(2))}\nTUTOR2 ${base}/app/#tgWebAppData=${encodeURIComponent(initData(11))}\nKID2 ${base}/app/#tgWebAppData=${encodeURIComponent(initData(12))}`); await sleep(+process.env.KEEP * 1000); }
+  if (process.env.KEEP) { console.log(`TUTOR ${base}/app/#tgWebAppData=${encodeURIComponent(initData(1))}\nKID ${base}/app/#tgWebAppData=${encodeURIComponent(initData(2))}\nTUTOR2 ${base}/app/#tgWebAppData=${encodeURIComponent(initData(11))}\nKID2 ${base}/app/#tgWebAppData=${encodeURIComponent(initData(12))}\nPAIR_TUTOR ${base}/app/#tgWebAppData=${encodeURIComponent(initData(21))}\nPAIR_KID ${base}/app/#tgWebAppData=${encodeURIComponent(initData(22))}`); await sleep(+process.env.KEEP * 1000); }
   dev.kill();
   rmSync('.dev.vars', { force: true });
   setTimeout(() => process.exit(), 500);

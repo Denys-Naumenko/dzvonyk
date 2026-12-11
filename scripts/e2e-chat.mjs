@@ -126,6 +126,26 @@ try {
   assert.match(textOf(await msg(TUTOR, 'Марк заплатив 4'), TUTOR), /оплачено наперед: 4/);
   step('the old one-line add and other commands still work');
 
+  // Pairs from a timetable are offered, never created silently.
+  calls = await msg(TUTOR, `${DAY[third]} 15:00 Тая+Віра 300\n${DAY[third]} 20:00 Зоя 300`);
+  out = textOf(calls, TUTOR);
+  assert.match(out, /Тая і Віра<\/b> \(пара\?\)/);
+  assert.ok(['imp:ye', 'imp:ys', 'imp:y1'].every((d) => keysOf(calls).some((k) => k.callback_data === d)), 'the yes says how the pair pays');
+  assert.ok(!keysOf(calls).some((k) => k.callback_data === 'imp:y'));
+  out = textOf(await tap(TUTOR, 'imp:ys'), TUTOR);
+  assert.match(out, /Тая і Віра<\/b> тепер пара, один рахунок на пару/);
+  assert.match(out, /Готово: додав 2 з 2/);
+  const ul = keysOf(await msg(TUTOR, 'Учні')).map((k) => k.text).join('\n');
+  assert.match(ul, /Тая 👥 · .*\(пара\)/);
+  assert.match(ul, /Віра 👥 · рахунок пари/);
+  step('timetable «Тая+Віра» offers a pair; one account chosen by button');
+
+  // Birthday by chat, a cake in the list on the day.
+  const kd = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kiev', day: '2-digit', month: '2-digit' }).format(new Date());
+  assert.match(textOf(await msg(TUTOR, `Ніна день народження ${kd.replace('/', '.')}`), TUTOR), /Ніна/);
+  assert.match(keysOf(await msg(TUTOR, 'Учні')).map((k) => k.text).join('\n'), /🎂 Ніна/);
+  step('birthday set by chat, cake on the student row today');
+
   // Mark connects, so his lesson today can be "not confirmed yet".
   await msg(KID, `/start ${codes[0]}`);
 
@@ -139,10 +159,11 @@ try {
   assert.match(ls.name, /^dzvonyk-uroky-\d{4}-\d{2}-\d{2}\.csv$/);
   assert.deepEqual([...st.bytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'UTF-8 BOM');
   assert.deepEqual([...ls.bytes.slice(0, 3)], [0xef, 0xbb, 0xbf], 'UTF-8 BOM');
-  assert.match(st.text, /^﻿Ім'я;Розклад;Ціна, грн;Тривалість, хв;Баланс, уроків;Помітка\r\n/);
+  assert.match(st.text, /^﻿Ім'я;Розклад;Ціна, грн;Тривалість, хв;Баланс, уроків;Помітка;Пара;День народження\r\n/);
   assert.match(st.text, new RegExp(`Марк;${DAY[today]} ${String(lateHour).padStart(2, '0')}:00;450;60;4;`));
   assert.match(st.text, /Соня;\S+ 16:00;400;90;0;/);
-  assert.match(ls.text, /^﻿Дата;Час;Учень;Тривалість, хв;Статус\r\n/);
+  assert.match(st.text, /\r\nТая;[^\r\n]*;Віра, один рахунок на пару;/);
+  assert.match(ls.text, /^﻿Дата;Час;Учень;Тривалість, хв;Статус;У парі з\r\n/);
   assert.match(calls[1].text, /Уроки за 90 днів: \d+/);
   step('export sends two CSV documents with a BOM: students and lessons');
 
@@ -155,6 +176,7 @@ try {
       assert.match(out, /Сьогодні уроків: 1/);
       assert.match(out, new RegExp(`${String(lateHour).padStart(2, '0')}:00 Марк`));
       assert.match(out, /Ще не підтвердили урок: Марк/);
+      assert.match(out, /Сьогодні день народження: Ніна 🎂/);
     }
     const d = calls.find((c) => c.chat_id === TUTOR && /Доброго ранку/.test(c.text));
     assert.equal(d.reply_markup.inline_keyboard[0][0].web_app.url, `${base}/app/`);

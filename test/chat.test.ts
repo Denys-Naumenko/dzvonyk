@@ -94,6 +94,8 @@ describe('morning digest', () => {
     const [sonya] = await q("SELECT l.id FROM lessons l JOIN students s ON s.id = l.student_id WHERE s.name = 'Соня' ORDER BY start_ts LIMIT 1");
     await q("INSERT INTO moves(lesson_id, new_ts, by, created) VALUES(?, ?, 'student', ?)", sonya.id, at(15, 18), at(14, 7));
     await q("UPDATE tutors SET last_digest = NULL");
+    await q("UPDATE students SET bday = '12-14' WHERE id = ?", mark.id);
+    await q("UPDATE students SET bday = '2015-12-15' WHERE id = ?", olya.id);
     vi.setSystemTime(at(14, 8, 5));
     const n = calls.length;
     await cron(env, Date.now());
@@ -105,7 +107,11 @@ describe('morning digest', () => {
     expect(text).toMatch(/Запити на перенос чекають твоєї відповіді: 1/);
     expect(text).toMatch(/Борг і урок сьогодні: Марк \(2 ур\., 900 грн\)/);
     expect(text).toMatch(/Ще не підтвердили урок: Оля 10:30/);
+    expect(text).toMatch(/Сьогодні день народження: Марк 🎂/);
+    expect(text).toMatch(/Завтра день народження: Оля/);
+    expect(calls.slice(n).some((c) => c.body.chat_id === KID && /народження/.test(c.body.text ?? ''))).toBe(false);
     expect(d[0].body.reply_markup.inline_keyboard[0][0].web_app.url).toBe('https://dzv.test/app/');
+    await q('UPDATE students SET bday = NULL');
     const m = calls.length;
     vi.setSystemTime(at(14, 8, 15));
     await cron(env, Date.now());
@@ -170,10 +176,10 @@ describe('export', () => {
     const [st, ls] = cs.map((c) => c.file!);
     expect(st.name).toMatch(/^dzvonyk-uchni-\d{4}-\d{2}-\d{2}\.csv$/);
     expect([...st.bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-    expect(st.text).toMatch(/^﻿Ім'я;Розклад;Ціна, грн;Тривалість, хв;Баланс, уроків;Помітка\r\n/);
+    expect(st.text).toMatch(/^﻿Ім'я;Розклад;Ціна, грн;Тривалість, хв;Баланс, уроків;Помітка;Пара;День народження\r\n/);
     expect(st.text).toMatch(/Марк;пн 09:00;450;60;-3;"НМТ; мама ""Ірина"""/);
     expect(st.text).not.toMatch(/Чужий/);
-    expect(ls.text).toMatch(/^﻿Дата;Час;Учень;Тривалість, хв;Статус\r\n/);
+    expect(ls.text).toMatch(/^﻿Дата;Час;Учень;Тривалість, хв;Статус;У парі з\r\n/);
     expect(ls.text).toMatch(/2026-12-14;10:30;Оля;60;не відбувся/);
     expect(ls.text).toMatch(/2026-12-14;09:00;Марк;60;проведено/);
     expect(cs[0].body.chat_id).toBe(String(TUTOR));

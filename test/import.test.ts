@@ -134,3 +134,14 @@ describe('csv and words', () => {
     expect(plural(22, ['урок', 'уроки', 'уроків'])).toBe('22 уроки');
   });
 });
+
+describe('pairs in a timetable', () => {
+  it('«Марк і Оля» and «Марк+Оля» become one pair item, other «і» still joins days', () => {
+    const a = parseTimetable('Марк і Оля вт 16:00 450\nСоня вт і чт 17:00 300')!;
+    expect(a.items[0]).toMatchObject({ name: 'Марк і Оля', pair: ['Марк', 'Оля'], price: 450 });
+    expect(a.items[1].pair).toBeUndefined();
+    expect(a.items[1].slots).toHaveLength(2);
+    const b = parseTimetable('ВТ: 10:00 Лев+Ліна, 11:00 Яна\nЧТ: 12:00 Ян');
+    expect(b!.items[0]).toMatchObject({ name: 'Лев і Ліна', pair: ['Лев', 'Ліна'] });
+  });
+});

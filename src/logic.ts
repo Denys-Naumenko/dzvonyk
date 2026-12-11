@@ -139,6 +139,72 @@ export function parsePrice(text: string) {
   return m ? { name: m[1], price: +m[2] } : null;
 }
 
+/** "Марк і Оля", "Марк та Оля", "Марк+Оля": two first names of a pair, or null. */
+export function pairNames(text: string): [string, string] | null {
+  const m = /^([\p{L}'][\p{L}'-]*)(?:\s*\+\s*|\s+(?:і|та|й|и)\s+)([\p{L}'][\p{L}'-]*)$/iu.exec(text.trim().replace(/[’`ʼ‘]/g, "'"));
+  return m && m[1].toLowerCase() !== m[2].toLowerCase() ? [m[1], m[2]] : null;
+}
+
+/** "пара Марк і Оля", "пара Марк+Оля", "пара Марк Оля" */
+export function parsePair(text: string): [string, string] | null {
+  const m = /^пара\s+(.+)$/i.exec(norm(text));
+  if (!m) return null;
+  return pairNames(m[1]) ?? (/^(\S+)\s+(\S+)$/.exec(m[1]) && m[1].split(/\s+/)[0] !== m[1].split(/\s+/)[1] ? (m[1].split(/\s+/) as [string, string]) : null);
+}
+
+/** "розпарувати Марк", "розпаруй Марка" */
+export function parseUnpair(text: string) {
+  const m = /^розпар\S*\s+(\S+)$/i.exec(norm(text));
+  return m ? m[1] : null;
+}
+
+/** A birthday as stored: "MM-DD" or "YYYY-MM-DD". Typed as "14.03" or "14.03.2012". Null when it is not a real date. */
+export function readBday(v: string): string | null {
+  const m = /^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}))?$/.exec(v.trim());
+  if (!m) return null;
+  const d = +m[1], mo = +m[2], y = m[3] ? +m[3] : 0;
+  if (mo < 1 || mo > 12 || d < 1) return null;
+  // 29.02 is allowed without a year; with a year it must be a leap one.
+  const max = [31, y && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 28 : 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (d > max || (y && (y < 1900 || y > 2100))) return null;
+  const md = `${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return y ? `${y}-${md}` : md;
+}
+/** "14.03" or "14.03.2012" for people. */
+export const bdayText = (v: string | null | undefined) => {
+  if (!v) return '';
+  const [y, mo, d] = v.length > 5 ? v.split('-') : ['', ...v.split('-')];
+  return `${d}.${mo}${y ? `.${y}` : ''}`;
+};
+/** Is the stored birthday on this Kyiv date? 29.02 falls on 28.02 in other years. */
+export function isBday(v: string | null | undefined, y: number, m: number, d: number) {
+  if (!v) return false;
+  const md = v.slice(-5), leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const today = `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return md === today || (md === '02-29' && !leap && today === '02-28');
+}
+
+/** "Марк день народження 14.03", "Марк др 14.03.2012", "Марк день народження прибрати". `bday` is '' to clear. */
+export function parseBirthday(text: string): { name: string; bday: string } | null {
+  const m = /^(\S+)\s+(?:день\s+народження|д\.?\s?р\.?|днюха)\s*:?\s*(.+)$/i.exec(norm(text));
+  if (!m) return null;
+  if (/^(прибра\S*|видал\S*|нема|-)$/.test(m[2])) return { name: m[1], bday: '' };
+  const v = readBday(m[2]);
+  return v ? { name: m[1], bday: v } : null;
+}
+
+/** "вікно ср 17:00", "вільне вікно завтра о 17": the tutor offers a free hour to families. */
+export function parseWindow(text: string): { day?: number; offset?: number; time: number } | null {
+  const m = /^(?:вільне\s+)?вікно\s+(?:в\s+|у\s+|на\s+)?(\S+)\s+(?:о\s+|об\s+)?(\d{1,2}(?:[:.\-]\d{2})?)$/i.exec(norm(text));
+  if (!m) return null;
+  const rel: Record<string, number> = { сьогодні: 0, завтра: 1, післязавтра: 2 };
+  const time = parseTime(m[2]);
+  if (time === null) return null;
+  if (m[1] in rel) return { offset: rel[m[1]], time };
+  const day = parseDay(m[1]);
+  return day ? { day, time } : null;
+}
+
 /** Finds a student by first name typed in any grammatical case: "Марка" -> "Марк Петренко", "Олю" -> "Оля". */
 export function matchName<T extends { name: string }>(list: T[], word: string): T | null {
   const w = norm(word);
@@ -221,11 +287,11 @@ export const okIcon = (v: unknown): v is string => typeof v === 'string' && (v =
 // ---------- Importing a whole timetable pasted from notes ----------
 
 /** One student found in a pasted timetable. `price` and `dur` are absent when the text did not give them. */
-export type ImportItem = { name: string; slots: Slot[]; price?: number; dur?: number };
+export type ImportItem = { name: string; slots: Slot[]; price?: number; dur?: number; pair?: [string, string] };
 export type Timetable = { items: ImportItem[]; bad: string[] };
 
 type Tok =
-  | { k: 'sep' | 'skip' | 'bad' | 'stop' | 'to'; raw: string }
+  | { k: 'sep' | 'skip' | 'bad' | 'stop' | 'to' | 'and'; raw: string }
   | { k: 'day'; raw: string; v: number }
   | { k: 'time'; raw: string; v: number; d?: number }
   | { k: 'price' | 'dur'; raw: string; v: number }
@@ -249,6 +315,7 @@ function prepLine(line: string) {
     .replace(/(\d),(\d)(?=\s*(?:год|г(?![а-яіїєґa-z])))/gi, '$1.$2')
     .replace(/(?<![\d:.])(\d{1,2}(?:[:.]\d{2})?)\s*(?:[-–—]|до)\s*(\d{1,2}(?:[:.]\d{2})?)(?![\d:.])/g, '$1-$2')
     .replace(/(\d)(грн|₴|хв|хвилин|год|min)/gi, '$1 $2')
+    .replace(/(\p{L})\s*\+\s*(\p{L})/gu, '$1 + $2')
     .replace(/[,;]/g, ' , ');
 }
 
@@ -274,6 +341,8 @@ function tokenize(line: string): Tok[] {
   for (let i = 0; i < raws.length; i++) {
     const raw = raws[i];
     if (raw === ',') { out.push({ k: 'sep', raw }); continue; }
+    // "Марк і Оля", "Марк+Оля": may be a pair; entriesOf decides by what stands around it.
+    if (raw === '+' || ['і', 'та', 'й'].includes(raw.toLowerCase())) { out.push({ k: 'and', raw }); continue; }
     const n = raw.toLowerCase().replace(/^[:.!?"«»*•–—-]+|[:.!?"«»*•–—-]+$/g, '');
     if (!n || !/[\p{L}\p{N}]/u.test(n)) { out.push({ k: 'skip', raw }); continue; }
     const next = (raws[i + 1] ?? '').toLowerCase().replace(/[.,:]+$/, '');
@@ -310,7 +379,7 @@ function tokenize(line: string): Tok[] {
   return out;
 }
 
-type Entry = { raw: string[]; name: string[]; seq: ({ d: number } | { t: number; dur?: number })[]; price?: number; dur?: number; bad: boolean; closable: boolean };
+type Entry = { raw: string[]; name: string[]; seq: ({ d: number } | { t: number; dur?: number })[]; price?: number; dur?: number; bad: boolean; closable: boolean; and?: number; andNext?: boolean };
 const newEntry = (): Entry => ({ raw: [], name: [], seq: [], bad: false, closable: false });
 const hasTime = (e: Entry) => e.seq.some((x) => 't' in x);
 
@@ -325,6 +394,11 @@ function entriesOf(toks: Tok[]): Entry[] {
     const x = toks[i];
     if (x.k === 'sep') { if (cur.name.length && hasTime(cur)) cur.closable = true; continue; }
     if (x.k === 'skip') continue;
+    if (x.k === 'and') {
+      // Only a name right before and a name right after make a pair; "вт і чт" stays two days.
+      if (cur.name.length === 1 && cur.and === undefined && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'word') { cur.raw.push(x.raw); cur.andNext = true; }
+      continue;
+    }
     const prev = out[out.length - 1];
     const empty = !cur.name.length && !cur.seq.length;
     if (x.k === 'price' || x.k === 'dur') {
@@ -352,7 +426,8 @@ function entriesOf(toks: Tok[]): Entry[] {
       continue;
     }
     if (x.k === 'word') {
-      if ((!timeFirst && (hasTime(cur) || cur.price !== undefined)) || (timeFirst && cur.closable)) start();
+      if (!cur.andNext && ((!timeFirst && (hasTime(cur) || cur.price !== undefined)) || (timeFirst && cur.closable))) start();
+      if (cur.andNext) { cur.and = cur.name.length; cur.andNext = false; }
       cur.raw.push(x.raw);
       cur.name.push(x.w);
       continue;
@@ -419,10 +494,12 @@ export function parseTimetable(text: string): Timetable | null {
     }
     for (const e of entriesOf(rest)) {
       const s = e.bad || !e.name.length || e.name.length > 2 ? null : slotsOf(e, header);
-      const name = e.name.join(' ');
+      const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
+      const pair = e.and === 1 && e.name.length === 2 ? [cap(e.name[0]), cap(e.name[1])] as [string, string] : undefined;
+      const name = pair ? `${pair[0]} і ${pair[1]}` : e.name.join(' ');
       if (!s || name.length > 40) { bad.push(e.raw.join(' ') || line); continue; }
       const key = name.toLowerCase();
-      const it = map.get(key) ?? { name: name[0].toUpperCase() + name.slice(1), slots: [] };
+      const it: ImportItem = map.get(key) ?? { name: name[0].toUpperCase() + name.slice(1), slots: [], ...(pair ? { pair } : {}) };
       for (const x of s.slots) if (!it.slots.some((y) => y.day === x.day && y.time === x.time)) it.slots.push(x);
       it.price ??= e.price;
       it.dur ??= e.dur ?? s.dur;

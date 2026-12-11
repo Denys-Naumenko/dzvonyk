@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkHours, firstOverlap, freeSlots, hoursOf, ICONS, matchName, okIcon, overlaps, parseDuration, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
+import { checkHours, firstOverlap, freeSlots, hoursOf, ICONS, matchName, okIcon, overlaps, parseDuration, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime, pairNames, parsePair, parseUnpair, readBday, isBday, parseBirthday, parseWindow } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -191,5 +191,36 @@ describe('kyiv time', () => {
     const now = localToUtc(2026, 12, 15, 18 * 60); // Tuesday 18:00
     expect(label(nextWeekday(now, 4, 17 * 60))).toBe('чт 17.12 17:00');
     expect(label(nextWeekday(now, 2, 16 * 60))).toBe('вт 22.12 16:00');
+  });
+});
+
+describe('pairs, birthdays, windows', () => {
+  it('pair names', () => {
+    expect(pairNames('Марк і Оля')).toEqual(['Марк', 'Оля']);
+    expect(pairNames('Марк+Оля')).toEqual(['Марк', 'Оля']);
+    expect(pairNames('Марк та Оля')).toEqual(['Марк', 'Оля']);
+    expect(pairNames('Марк')).toBeNull();
+    expect(parsePair('пара Марк і Оля')).toEqual(['марк', 'оля']);
+    expect(parsePair('Марк і Оля')).toBeNull();
+    expect(parseUnpair('розпарувати Марк')).toBe('марк');
+    expect(parseUnpair('розпарувати')).toBeNull();
+  });
+  it('birthdays', () => {
+    expect(readBday('14.03')).toBe('03-14');
+    expect(readBday('14.03.2012')).toBe('2012-03-14');
+    expect(readBday('31.02')).toBeNull();
+    expect(readBday('29.02')).toBe('02-29');
+    expect(isBday('02-29', 2027, 2, 28)).toBe(true);
+    expect(isBday('02-29', 2028, 2, 28)).toBe(false);
+    expect(isBday('2012-03-14', 2026, 3, 14)).toBe(true);
+    expect(isBday(null, 2026, 3, 14)).toBe(false);
+    expect(parseBirthday('Марк день народження 14.03')).toEqual({ name: 'марк', bday: '03-14' });
+    expect(parseBirthday('Марк день народження прибрати')).toEqual({ name: 'марк', bday: '' });
+    expect(parseBirthday('Марк заплатив 4')).toBeNull();
+  });
+  it('windows', () => {
+    expect(parseWindow('вікно ср 17:00')).toMatchObject({ day: 3, time: 1020 });
+    expect(parseWindow('вільне вікно завтра о 17')).toMatchObject({ offset: 1, time: 1020 });
+    expect(parseWindow('вікно')).toBeNull();
   });
 });

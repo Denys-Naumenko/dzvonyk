@@ -102,12 +102,13 @@ export function studentLines(aggs: Agg[], now: number) {
 }
 
 /** Everything the tutor's statistics screen shows. `rows` cover the last WEEKS weeks; `aggs` are all-time, `allMin` includes removed students. */
-export function tutorStats(rows: Row[], aggs: Agg[], allMin: number, now: number) {
+export function tutorStats(rows: Row[], aggs: Agg[], allMin: number, now: number, lessons?: number) {
   const weeks = weekBars(rows, now), students = studentLines(aggs, now), cur = weeks[weeks.length - 1];
   const hours = hrs(allMin);
   return {
     role: 'tutor', now, level: levelOf(hours, 3), hours,
-    lessons: students.reduce((a, s) => a + s.done + s.noshow, 0),
+    // A pair lesson is one lesson of tutor time; the caller counts those, per student lines count each member.
+    lessons: lessons ?? students.reduce((a, s) => a + s.done + s.noshow, 0),
     week: { held: cur.held, planned: cur.planned },
     weeks: weeks.map(({ label, held, planned, now: n }) => ({ label, held, planned, now: n })),
     heat: heatmap(rows, dayStart(weekStart(now), -7 * (WEEKS - 1))),

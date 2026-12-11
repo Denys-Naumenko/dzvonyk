@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS students(
   price INTEGER DEFAULT 0, code TEXT UNIQUE, balance INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
   note TEXT DEFAULT '',
   dur INTEGER,
-  icon TEXT DEFAULT ''
+  icon TEXT DEFAULT '',
+  pair INTEGER, pair_mode TEXT, bday TEXT
 );
 CREATE TABLE IF NOT EXISTS contacts(tg_id INTEGER, student_id INTEGER, PRIMARY KEY(tg_id, student_id));
 CREATE TABLE IF NOT EXISTS regular(
@@ -20,17 +21,31 @@ CREATE TABLE IF NOT EXISTS lessons(
   r24 INTEGER DEFAULT 0, r1 INTEGER DEFAULT 0, confirmed INTEGER DEFAULT 0,
   absent INTEGER DEFAULT 0, extra INTEGER DEFAULT 0,
   dur INTEGER,
+  pair INTEGER, cant INTEGER DEFAULT 0,
   UNIQUE(student_id, origin_ts));
 CREATE INDEX IF NOT EXISTS lessons_tutor ON lessons(tutor_id, start_ts);
+CREATE INDEX IF NOT EXISTS lessons_pair ON lessons(pair, start_ts);
 CREATE TABLE IF NOT EXISTS moves(
   id INTEGER PRIMARY KEY AUTOINCREMENT, lesson_id INTEGER NOT NULL, new_ts INTEGER NOT NULL,
-  by TEXT NOT NULL, status TEXT DEFAULT 'pending', created INTEGER);
+  by TEXT NOT NULL, status TEXT DEFAULT 'pending', created INTEGER, agreed TEXT DEFAULT '');
 -- students.note: a private remark of the tutor, never shown to the student (added by ALTER on production)
 -- tutors.hours: JSON {"1":[540,1260],...,"7":null}, minutes from midnight per weekday, null = day off; NULL = work_start..work_end every day
 -- students.dur: the student's lesson length in minutes, NULL = tutors.dur; students.icon: one emoji from a fixed set
 -- lessons.dur: the length of this lesson, fixed when it is created; lessons.status: planned, done, noshow (charged, student did not come), cancelled
 -- (hours, dur, icon added by ALTER on production)
+-- students.pair: the partner's student id (both rows point at each other), NULL = no pair; students.pair_mode: 'each' (own balance and price)
+--   or 'shared' (one account: the balance and price of the member with the smaller id); students.bday: 'MM-DD' or 'YYYY-MM-DD', tutor-only
+-- lessons.pair: the pair key (smaller student id) on both rows of one pair lesson; the two rows share start_ts. lessons.cant: this member said «не зможу»
+-- moves.agreed: comma list of student ids whose family already said yes to a tutor's move of a pair lesson
+-- (pair, pair_mode, bday, lessons.pair, cant, agreed, offers added by ALTER/CREATE on production)
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+
+-- A free window the tutor offered to families. status: open, claimed (someone tapped, waits for the tutor), taken, closed.
+-- kind: 'extra' or 'move'; sid and dur belong to the claimer; move_id links a 'move' claim to its row in moves.
+CREATE TABLE IF NOT EXISTS offers(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tutor_id INTEGER NOT NULL, ts INTEGER NOT NULL, gap INTEGER NOT NULL,
+  status TEXT DEFAULT 'open', sid INTEGER, kind TEXT, dur INTEGER, move_id INTEGER, created INTEGER);
+CREATE INDEX IF NOT EXISTS offers_tutor ON offers(tutor_id, status, ts);
 
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, n INTEGER NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS payments_student ON payments(student_id, ts);

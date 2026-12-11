@@ -79,6 +79,8 @@ button{cursor:pointer}
 .les.wait{background:var(--bell);margin:4px -8px;padding:9px 8px;width:auto;border:2px solid var(--ink);border-radius:10px}
 .les.off .tm,.les.off .nm{text-decoration:line-through;color:var(--soft)}
 .free{padding-top:8px;font-size:13px;color:var(--soft)}.free b{color:var(--ink);font-weight:700}
+.freeb{border:0;background:none;padding:2px 0;font:inherit;font-weight:700;color:var(--ink);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.les.cant .nm{color:var(--soft)}.les.offer .nm{font-weight:600}
 .sday{font-family:"Unbounded",sans-serif;font-weight:600;font-size:13px;margin:6px 0 0}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border:0;border-bottom:1.5px dashed var(--grid);background:none;width:100%;text-align:left;font-variant-numeric:tabular-nums}
 .row:last-child{border-bottom:0}.row>span:first-child{min-width:0;overflow-wrap:anywhere}
@@ -243,6 +245,7 @@ async function api(path, body) {
     if (path.startsWith('/api/state')) return demoData(TOUR[demoStep][0]);
     if (path.startsWith('/api/month')) return demoMonth();
     if (path.startsWith('/api/stats')) return demoStats(TOUR[demoStep][0]);
+    if (body && body.a === 'gap') return { ok: true, gap: 60, when: demoLabel(body.ts).replace(/ (\d\d:\d\d)$/, ' о $1'), ids: [1, 2, 3, 5, 6, 8, 9, 12] };
     if (body && body.a === 'slots') return { slots: demoData('tutor').days.flatMap((d) => d.items.filter((i) => i.kind === 'free').slice(0, 4).map((i) => ({ ts: i.ts, when: d.d + ' ' + d.date + ' ' + i.t }))) };
     return { ok: true, paid: body && body.a === 'pay' && body.n > 0, msg: 'Це демо: тут нічого не зберігається. У справжньому розкладі ця кнопка спрацює.' };
   }
@@ -278,13 +281,13 @@ const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
 const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 function freeRanges(items, dur) {
   const step = dur >= 60 ? 60 : 30, out = [];
-  let s = null, p = null;
+  let s = null, p = null, ts = 0;
   items.filter((i) => i.kind === 'free').forEach((i) => {
     const m = toMin(i.t);
-    if (s === null) s = m; else if (m - p !== step) { out.push(hm(s) + '–' + hm(p + dur)); s = m; }
+    if (s === null) { s = m; ts = i.ts; } else if (m - p !== step) { out.push({ text: hm(s) + '–' + hm(p + dur), ts }); s = m; ts = i.ts; }
     p = m;
   });
-  if (s !== null) out.push(hm(s) + '–' + hm(p + dur));
+  if (s !== null) out.push({ text: hm(s) + '–' + hm(p + dur), ts });
   return out;
 }
 const balanceText = (s) => (s.balance > 0 ? 'наперед ' + s.balance : s.balance < 0 ? 'борг ' + -s.balance : 'оплачено');
@@ -345,10 +348,13 @@ function renderStudent() {
         : [el('b', '', 'Репетитор пропонує перенос'), el('span', 'soft', l.when + ' → ' + p.to + '. Підходить?'),
            el('div', 'btns', null, [btn('Так', 'main', () => act({ a: 'resolve', id: p.id, yes: true })), btn('Ні', '', () => act({ a: 'resolve', id: p.id, yes: false }))])])]));
     });
+    if (s.pair) out.push(el('div', 'card', null, [el('span', 'lab', 'Урок у парі'), el('span', '', 'Урок на двох, з тобою буде ' + s.pair.with + '. ' + (s.pair.mode === 'shared' ? 'Рахунок спільний на двох.' : 'Кожен платить за себе.') + ' Якщо не зможеш, натисни «Не зможу», репетитор вирішить.')]));
     if (first) {
       out.push(el('div', 'card next', null, [
-        el('span', 'lab', first.absent ? 'Репетитора не буде, обери новий час' : 'Найближчий урок'), el('span', 'big', first.when), first.dur ? el('span', '', 'Урок триває ' + first.dur + ' хв') : null, countdown(first.ts),
-        el('div', 'btns', null, [
+        el('span', 'lab', first.absent ? 'Репетитора не буде, обери новий час' : 'Найближчий урок'), el('span', 'big', first.when), first.pair ? el('span', '', 'У парі: ' + first.pair) : null, first.dur ? el('span', '', 'Урок триває ' + first.dur + ' хв') : null, countdown(first.ts),
+        el('div', 'btns', null, first.pair && !first.absent ? [
+          first.cant ? el('span', 'pill y', 'ти сказав: не зможу') : first.confirmed ? el('span', 'pill ok', '✓ підтверджено') : btn('Буду', 'main', () => act({ a: 'ok', id: first.id })),
+          first.cant ? null : btn('Не зможу', '', () => cantSheet(first))] : [
           first.absent || first.confirmed ? null : btn('Буду', 'main', () => act({ a: 'ok', id: first.id })),
           first.confirmed ? el('span', 'pill ok', '✓ підтверджено') : null,
           btn('Перенести', '', () => moveSheet(first.id, first.when)), btn('Скасувати', '', () => lessonSheet(first.id, first.when))]),
@@ -356,13 +362,13 @@ function renderStudent() {
     } else out.push(el('div', 'card', null, [nap('Найближчих уроків нема.')]));
     out.push(studentStatsSlot(s.id, state.students.length > 1 ? s.name : ''));
     if (s.lessons.length > 1) out.push(el('div', 'card', null, [el('span', 'lab', 'Далі')].concat(s.lessons.slice(1).map((l) => {
-      const r = el('button', 'row', null, [el('span', '', l.when), el('span', 'pill' + (l.moved || l.absent ? ' y' : ''), l.absent ? 'обери час' : l.extra ? 'додатковий' : l.moved ? 'перенесено' : 'за розкладом')]);
-      r.onclick = () => lessonSheet(l.id, l.when);
+      const r = el('button', 'row', null, [el('span', '', l.when + (l.pair ? ' · у парі: ' + l.pair : '')), el('span', 'pill' + (l.moved || l.absent || l.cant ? ' y' : ''), l.cant ? 'не зможу' : l.absent ? 'обери час' : l.extra ? 'додатковий' : l.moved ? 'перенесено' : 'за розкладом')]);
+      r.onclick = () => (l.pair && !l.absent ? (l.cant ? toast('Ти вже сказав, що не зможеш. Репетитор вирішить.') : cantSheet(l)) : lessonSheet(l.id, l.when));
       return r;
     }))));
     const num = el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), String(s.balance));
     out.push(el('div', 'card', null, [el('span', 'lab', 'Оплата'), el('div', 'row', null, [
-      el('span', '', null, [el('b', '', s.balance > 0 ? 'Оплачено наперед уроків: ' + s.balance : s.balance < 0 ? 'Не оплачено: ' + -s.balance + ' ур., ' + -s.balance * s.price + ' грн' : 'Усе оплачено'), el('div', 'soft', s.sched + ' · ' + s.price + ' грн за урок')]), num])]
+      el('span', '', null, [el('b', '', s.balance > 0 ? 'Оплачено наперед уроків: ' + s.balance : s.balance < 0 ? 'Не оплачено: ' + -s.balance + ' ур., ' + -s.balance * s.price + ' грн' : 'Усе оплачено'), el('div', 'soft', s.sched + ' · ' + s.price + (s.pair && s.pair.mode === 'shared' ? ' грн за урок пари' : ' грн за урок'))]), num])]
       .concat(s.history.length ? [el('span', 'lab', 'Історія')].concat(s.history.map((h) => el('div', 'row', null, [el('span', 'soft', h.text), el('span', 'pill' + (h.n > 0 ? ' ok' : h.kind === 'noshow' ? ' red' : ''), (h.n > 0 ? '+' : '') + h.n)]))) : [])));
     // The student picks their own icon; tapping the current one takes it off.
     out.push(el('div', 'card', null, [el('span', 'lab', s.icon ? 'Твоя іконка: ' + s.icon + '. Тисни ще раз, щоб прибрати' : 'Обери собі іконку'),
@@ -372,6 +378,11 @@ function renderStudent() {
   out.push(el('div', 'card', null, [el('span', 'lab', 'Написати репетитору'), el('div', 'field', null, [ta]),
     btn('Надіслати', 'main', async () => { if (!ta.value.trim()) return toast('Напиши хоч слово.'); const r = await act({ a: 'say', text: ta.value }); if (r.ok) ta.value = ''; })]));
   return out;
+}
+/** A pair lesson: the student only says «не зможу», the tutor decides what happens. */
+function cantSheet(l) {
+  openSheet([el('h2', '', 'Не зможеш ' + l.when + '?'), el('p', 'soft', 'Урок у парі (' + l.pair + '), тому сам його не перенесеш і не скасуєш. Я скажу репетитору, а він вирішить: провести урок без тебе чи перенести обох.'),
+    el('div', 'btns', null, [btn('Так, не зможу', 'danger', () => act({ a: 'cant', id: l.id }))])]);
 }
 const mdOf = (ts) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kiev', month: '2-digit', day: '2-digit' }).format(ts); return p; };
 
@@ -384,23 +395,61 @@ function drawNav() {
     return b;
   }));
 }
+/** "Марк і Оля" with both icons for a pair lesson, the usual name otherwise. */
+const pairName = (i) => (i.members ? i.members.map((m) => withIcon(m)).join(' і ') : withIcon(i));
 function lessonRow(i, d) {
-  const marks = (i.dur && i.dur !== state.dur ? ' · ' + i.dur + ' хв' : '') + (i.absent ? ' · тебе не буде' : '') + (i.extra ? ' · разовий' : i.moved ? ' · перенесено' : '') + (i.asks ? ' · просить перенести' : '');
-  const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : '') + (i.absent ? ' off' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', withIcon(i) + marks), i.confirmed ? el('span', 'pill ok', '✓') : null]);
-  const st = state.students.find((s) => s.name === i.name);
-  const title = withIcon({ name: i.name.split(',')[0], icon: i.icon }) + ', ' + d.d + ' ' + i.t;
+  const cant = i.members ? i.members.filter((m) => m.cant) : [];
+  const marks = (i.dur && i.dur !== state.dur ? ' · ' + i.dur + ' хв' : '') + (i.members ? ' · пара' : '') + (i.absent ? ' · тебе не буде' : '') + (i.extra ? ' · разовий' : i.moved ? ' · перенесено' : '') + (i.asks ? ' · просить перенести' : '')
+    + (cant.length ? ' · ' + cant.map((m) => m.name.split(' ')[0]).join(', ') + ' не зможе' : '');
+  const conf = i.members ? i.members.every((m) => m.confirmed) : i.confirmed;
+  const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : '') + (i.absent ? ' off' : '') + (i.members ? ' pair' : '') + (cant.length ? ' cant' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', (i.cake ? '🎂 ' : '') + pairName(i) + marks), conf ? el('span', 'pill ok', '✓') : null]);
+  const st = !i.members && state.students.find((s) => s.name === i.name);
+  const title = (i.members ? pairName(i) : withIcon({ name: i.name.split(',')[0], icon: i.icon })) + ', ' + d.d + ' ' + i.t;
   r.onclick = () => {
     buzz();
-    if (i.kind === 'lesson' && !i.absent && i.ts <= Date.now()) return startedSheet(i.id, title);
-    lessonSheet(i.id, title, st && st.note ? el('p', 'soft', '✎ ' + st.note) : null);
+    if (i.kind === 'lesson' && !i.absent && i.ts <= Date.now()) return startedSheet(i.id, title, i.members);
+    if (cant.length) return pairCantSheet(i, title, cant);
+    lessonSheet(i.id, title, st && st.note ? el('p', 'soft', '✎ ' + st.note) : i.members ? el('p', 'soft', 'Урок у парі, ' + (i.mode === 'shared' ? 'один рахунок на двох' : 'кожен платить за себе') + '. Перенос і скасування стосуються обох, сім\'ям напишу.') : null);
   };
   return r;
 }
-/** A lesson that already started cannot be moved; the tutor can only say how it went. */
-function startedSheet(id, title) {
+/** Someone of a pair said «не зможу»: hold the lesson with the other one, or move both. */
+function pairCantSheet(i, title, cant) {
+  const stay = i.members.filter((m) => !m.cant);
+  openSheet([el('h2', '', title), el('p', 'soft', cant.map((m) => m.name).join(' і ') + ' не зможе. Що робимо?'),
+    el('div', 'btns', null, [
+      stay.length === 1 ? btn('Провести з одним (' + stay[0].name.split(' ')[0] + ')', 'main', () => act({ a: 'one', id: cant[0].id })) : null,
+      btn('Перенести обох', '', () => moveSheet(i.id, title)),
+      btn('Скасувати урок', 'danger', () => lessonSheet(i.id, title))])]);
+}
+/** A lesson that already started cannot be moved; the tutor can only say how it went. In a pair each member is marked on their own. */
+function startedSheet(id, title, members) {
+  const who = members || [{ id, name: '' }];
   openSheet([el('h2', '', title),
-    el('p', 'soft', 'Урок уже почався. Якщо учня нема і ніхто не попередив, зарахуй урок: сім\'ї напишу, чому він рахується. Якщо урок не відбувся з іншої причини, він не піде в оплату.'),
-    el('div', 'btns', null, [btn('Учня не було, зарахувати', 'danger', () => act({ a: 'noshow', id })), btn('Не відбувся, не рахувати', '', () => act({ a: 'undo', id }))])]);
+    el('p', 'soft', 'Урок уже почався. Якщо учня нема і ніхто не попередив, зарахуй урок: сім\'ї напишу, чому він рахується. Якщо урок не відбувся з іншої причини, він не піде в оплату.')]
+    .concat(who.map((m) => el('div', 'field', null, [m.name ? el('b', '', withIcon(m)) : null,
+      el('div', 'btns', null, [btn((m.name ? m.name.split(' ')[0] + ' не було' : 'Учня не було') + ', зарахувати', 'danger', () => act({ a: 'noshow', id: m.id })), btn('Не відбувся, не рахувати', '', () => act({ a: 'undo', id: m.id }))])]))));
+}
+/** A free hour: offer it to families. The first one to claim it gets it after the tutor's yes. */
+async function windowSheet(ts, label) {
+  openSheet([el('p', 'soft', 'Дивлюсь, кому підходить…')]);
+  const g = await api('/api/act', { a: 'gap', ts });
+  if (!g.gap || g.gap < 30) return openSheet([el('h2', '', 'Вікно ' + label), nap('Цей час уже зайнятий або минув.')]);
+  const fit = state.students.filter((s) => (g.ids || []).includes(s.id)), sel = new Set();
+  const list = fit.map((s) => { const b = btn(withIcon(s), '', () => { sel.has(s.id) ? sel.delete(s.id) : sel.add(s.id); b.classList.toggle('on', sel.has(s.id)); }); return b; });
+  openSheet([el('h2', '', 'Вільне вікно: ' + g.when), el('p', 'soft', 'Вільно ' + (g.gap >= 120 ? 'до ' + hm(toMin(g.when.slice(-5)) + g.gap) : g.gap + ' хв') + '. Сім\'ї отримають: «Звільнилось місце. Хочеш додатковий урок або перенести свій?» Хто перший натисне, того й запишу після твого «так».'),
+    fit.length ? btn('Надіслати всім підключеним (' + fit.length + ')', 'main wide', () => act({ a: 'window', ts })) : nap('Нікому надіслати: учні не підключені до бота або їхній урок довший за вікно.'),
+    fit.length ? el('span', 'lab', 'Або обери, кому') : null, fit.length ? el('div', 'btns', null, list) : null,
+    fit.length ? btn('Надіслати обраним', 'wide', () => (sel.size ? act({ a: 'window', ts, sids: [...sel] }) : toast('Обери хоча б одного учня.'))) : null]);
+}
+function offerRow(o) {
+  const text = o.status === 'claimed' ? (o.kind === 'move' ? o.name + ' хоче перенести свій урок сюди' : o.name + ' бере додатковий урок') : 'вікно запропоновано, чекаю';
+  const r = el('button', 'les wait offer', null, [el('span', 'tm', o.t), el('span', 'nm', '📣 ' + text)]);
+  r.onclick = () => { buzz(); openSheet([el('h2', '', 'Вікно ' + o.t), el('p', 'soft', text + '.'),
+    el('div', 'btns', null, o.status === 'claimed' && o.kind === 'extra'
+      ? [btn('Так, записати', 'main', () => act({ a: 'offer', id: o.id, yes: true })), btn('Ні', '', () => act({ a: 'offer', id: o.id, yes: false }))]
+      : o.status === 'claimed' ? [el('span', 'soft', 'Відповідь на перенос дивись угорі, у запитах.')] : [btn('Відкликати вікно', 'danger', () => act({ a: 'withdraw', id: o.id }))])]); };
+  return r;
 }
 function absentSheet(d) {
   const n = d.items.filter((i) => i.kind === 'lesson' && !i.absent).length;
@@ -410,9 +459,10 @@ function absentSheet(d) {
 }
 function dayCard(d, n) {
   const busy = d.items.filter((i) => i.kind !== 'free'), fr = freeRanges(d.items, state.dur), cnt = busy.filter((i) => i.kind === 'lesson').length;
-  const body = busy.map((i) => lessonRow(i, d));
+  const body = busy.map((i) => lessonRow(i, d)).concat((d.offers || []).map(offerRow));
   if (!busy.length) body.push(nap(d.off ? 'Вихідний. Сплюх відпочиває.' : 'Уроків нема. Сплюх відпочиває.'));
-  if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
+  // Each free range is a button: offer that window to the families.
+  if (fr.length) { const f = el('div', 'free', 'Вільно: '); fr.forEach((x, k) => { if (k) f.appendChild(document.createTextNode(', ')); const b = el('button', 'freeb', x.text); b.onclick = (e) => { e.stopPropagation(); buzz(); windowSheet(x.ts, d.d + ' ' + x.text); }; f.appendChild(b); }); body.push(f); }
   const head = el('button', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', cnt ? cnt + ' ур.' : d.off ? 'вихідний' : '')]);
   head.onclick = () => { buzz(); absentSheet(d); };
   return el('div', 'dcard', null, [head, FEAST[d.md] ? el('div', 'dfeast', '★ ' + FEAST[d.md]) : null, el('div', 'dbody', null, body)]);
@@ -440,7 +490,7 @@ function renderToday() {
     el('div', 'tiles', null, [tile('уроків сьогодні', todayN, '', go('week')), tile('на тижні', weekN, '', go('week')), tile('чекають «так»', state.pending.length, '', () => {}), tile('борг, грн', state.money.debt, '', go('money'))]),
   ];
   state.pending.forEach((p) => out.push(askCard(p)));
-  if (nx) out.push(el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', withIcon(nx)), el('span', '', nextDay.d + ' ' + nextDay.date + ', ' + nx.t), countdown(nx.ts),
+  if (nx) out.push(el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', pairName(nx)), el('span', '', nextDay.d + ' ' + nextDay.date + ', ' + nx.t), countdown(nx.ts),
     el('div', 'btns', null, [btn('Перенести', '', () => moveSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t)), btn('Скасувати', '', () => lessonSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t))])]));
   else out.push(el('div', 'card', null, [nap(state.students.length ? 'На цьому тижні уроків більше нема.' : 'Учнів ще нема. Додай першого у вкладці «Учні».')]));
   out.push(dayCard(d0, 0));
@@ -482,9 +532,10 @@ function renderMonth() {
       el('span', 'soft', 'Далі ніж на два тижні показую постійний розклад: переноси й разові уроки з\'являться ближче до дати.')])];
 }
 function studentForm(s) {
-  const name = el('input'), price = el('input'), note = el('textarea');
+  const name = el('input'), price = el('input'), note = el('textarea'), bday = el('input');
+  bday.value = s ? s.bday || '' : ''; bday.maxLength = 10; bday.placeholder = '14.03 або 14.03.2012'; bday.inputMode = 'decimal';
   name.value = s ? s.name : ''; name.maxLength = 40; name.placeholder = 'Марк';
-  price.value = s ? s.price : ''; price.inputMode = 'numeric'; price.placeholder = '450';
+  price.value = s ? accountOf(s).price : ''; price.inputMode = 'numeric'; price.placeholder = '450';
   note.value = s ? s.note : ''; note.maxLength = 200; note.placeholder = '7 клас, готуємось до НМТ, мама Ірина';
   // One button stays lit: the chosen length, and the chosen icon.
   const choice = (values, cur, label, cls) => {
@@ -504,39 +555,61 @@ function studentForm(s) {
   openSheet([el('h2', '', s ? 'Змінити: ' + s.name : 'Новий учень'),
     el('label', 'field', null, [el('span', 'lab', 'Ім\'я'), name]),
     el('div', 'field', null, [el('span', 'lab', 'Дні й час. Тисни на день')].concat(rows.map((r) => r.row))),
-    el('label', 'field', null, [el('span', 'lab', 'Ціна уроку, грн'), price]),
+    el('label', 'field', null, [el('span', 'lab', s && s.pair && s.pair.mode === 'shared' ? 'Ціна уроку пари, грн' : 'Ціна уроку, грн'), price]),
     el('div', 'field', null, [el('span', 'lab', 'Урок триває. Зазвичай у тебе ' + state.dur + ' хв'), dur.node]),
     el('div', 'field', null, [el('span', 'lab', 'Іконка. Учень може обрати її сам'), icon.node]),
     el('label', 'field', null, [el('span', 'lab', 'Помітка. Бачиш лише ти'), note]),
+    el('label', 'field', null, [el('span', 'lab', 'День народження. Бачиш лише ти, нагадаю зранку'), bday]),
     btn(s ? 'Зберегти' : 'Додати учня', 'main wide', () => {
       const slots = rows.map((r, i) => (r.b.classList.contains('on') && r.time.value ? { day: i + 1, time: toMin(r.time.value) } : null)).filter(Boolean);
       if (!name.value.trim()) return toast('Напиши ім\'я.');
       if (!slots.length) return toast('Обери хоча б один день.');
       if (!/^\d+$/.test(price.value.trim())) return toast('Ціна має бути числом.');
-      act(Object.assign({ a: s ? 'edit' : 'add', name: name.value, price: +price.value, note: note.value, slots, dur: dur.v, icon: icon.v }, s ? { id: s.id } : {}));
+      act(Object.assign({ a: s ? 'edit' : 'add', name: name.value, price: +price.value, note: note.value, slots, dur: dur.v, icon: icon.v, bday: bday.value.trim() }, s ? { id: s.id } : {}));
     })]);
 }
+/** Where the money of a student lives: their own record, or the account holder of a pair with one account. */
+const accountOf = (s) => state.students.find((x) => x.id === s.account) || s;
+const priceText = (s) => accountOf(s).price + (s.pair && s.pair.mode === 'shared' ? ' грн за пару' : ' грн');
+function pairSheet(s) {
+  const free = state.students.filter((x) => x.id !== s.id && !x.pair);
+  let other = null, mode = null;
+  const pick = free.map((x) => { const b = btn(withIcon(x), '', () => { other = x; pick.forEach((y) => y.classList.toggle('on', y === b)); }); return b; });
+  const modes = [['each', 'Кожен за себе'], ['shared', 'Один рахунок на пару']].map(([v, t]) => { const b = btn(t, '', () => { mode = v; modes.forEach((y) => y.classList.toggle('on', y === b)); }); return b; });
+  openSheet([el('h2', '', 'Пара: ' + s.name + ' і …'),
+    el('p', 'soft', 'Двоє учнів на одному уроці. Другий учень отримає розклад ' + s.name + ': ' + (s.sched || 'поки без розкладу') + '.'),
+    free.length ? el('div', 'btns', null, pick) : nap('Нема з ким: усі інші вже в парах або учень один.'),
+    el('span', 'lab', 'Як платять'),
+    el('p', 'soft', '«Кожен за себе»: своя ціна, свій рахунок. «Один рахунок»: одна ціна за пару (як у того, хто доданий раніше), рахунки зливаються в один.'),
+    el('div', 'btns', null, modes),
+    btn('Зробити пару', 'main wide', () => (!other ? toast('Обери другого учня.') : !mode ? toast('Обери, як вони платять.') : act({ a: 'pair', id: s.id, with: other.id, mode })))]);
+}
 function studentSheet(s) {
-  const link = el('div', 'linkbox', s.link);
-  openSheet([el('h2', '', withIcon(s)), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
-    el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', s.price + ' грн за урок' + (s.dur ? ' · ' + s.dur + ' хв' : ''))]), el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s))]),
+  const link = el('div', 'linkbox', s.link), acc = accountOf(s);
+  openSheet([el('h2', '', (s.cake ? '🎂 ' : '') + withIcon(s)), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
+    s.bday ? el('p', 'soft', 'День народження: ' + s.bday + (s.cake ? ', сьогодні! 🎂' : '')) : null,
+    s.pair ? el('p', 'soft', '👥 У парі з ' + s.pair.name + ', ' + (s.pair.mode === 'shared' ? 'один рахунок на пару' : 'кожен платить за себе') + '.') : null,
+    el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', priceText(s) + (s.dur ? ' · ' + s.dur + ' хв' : ''))]), el('span', 'pill' + (acc.balance < 0 ? ' red' : acc.balance > 0 ? ' ok' : ''), balanceText(acc))]),
     el('span', 'lab', 'Записати оплату, уроків'),
     el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))])),
     el('span', 'lab', s.joined ? 'Підключено до бота: ' + s.joined : 'До бота ще ніхто не підключився'), link,
     el('div', 'btns', null, [btn('Скопіювати посилання', '', async () => { try { await navigator.clipboard.writeText(s.link); toast('Скопійовано. Перешли учневі.'); } catch (e) { toast('Затисни посилання і скопіюй.'); } }),
-      s.balance < 0 ? btn('Нагадати про борг', '', () => act({ a: 'debt', id: s.id })) : null]),
+      acc.balance < 0 ? btn('Нагадати про борг', '', () => act({ a: 'debt', id: acc.id })) : null]),
+    s.pair ? btn('Розпарувати: ' + s.name + ' лишиться на цьому часі', 'wide', () => openSheet([el('h2', '', 'Розпарувати?'), el('p', 'soft', s.name + ' лишиться на своєму часі сам. ' + s.pair.name + ' втратить постійний розклад, і ти задаси йому новий. Обом сім\'ям напишу.'),
+      el('div', 'btns', null, [btn('Так, розпарувати', 'danger', () => act({ a: 'unpair', id: s.id }))])]))
+      : btn('👥 Зробити пару', 'wide', () => pairSheet(s)),
     el('div', 'btns', null, [btn('Змінити', '', () => studentForm(s)), btn('Разовий урок', '', async () => {
       openSheet([el('p', 'soft', 'Шукаю вільні години…')]);
       // Asked from the server: the free hours depend on this student's lesson length.
       const r = await api('/api/act', { a: 'slots', sid: s.id });
-      slotPicker('Разовий урок: ' + s.name, r.slots || [], (x) => act({ a: 'extra', id: s.id, ts: x.ts }));
+      slotPicker('Разовий урок: ' + s.name + (s.pair ? ' і ' + s.pair.name : ''), r.slots || [], (x) => act({ a: 'extra', id: s.id, ts: x.ts, both: !!s.pair }));
     }), btn('Прибрати', 'danger', () => openSheet([el('h2', '', 'Прибрати учня ' + s.name + '?'), el('p', 'soft', 'Майбутні уроки зникнуть із розкладу, посилання перестане працювати. Сім\'ю попереджу.' + (s.balance ? ' На рахунку зараз: ' + balanceText(s) + '.' : '')),
       el('div', 'btns', null, [btn('Так, прибрати', 'danger', () => act({ a: 'del', id: s.id }))])]))])]);
 }
 function studentRow(s) {
   const r = el('button', 'row', null, [
-    el('span', '', null, [el('b', '', withIcon(s)), el('div', 'soft', (s.sched || 'без розкладу') + ' · ' + s.price + ' грн' + (s.dur && s.dur !== state.dur ? ' · ' + s.dur + ' хв' : '')), s.note ? el('div', 'soft', '✎ ' + s.note) : null]),
-    el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s)),
+    el('span', '', null, [el('b', '', (s.cake ? '🎂 ' : '') + withIcon(s)), el('div', 'soft', (s.sched || 'без розкладу') + ' · ' + priceText(s) + (s.dur && s.dur !== state.dur ? ' · ' + s.dur + ' хв' : '')), s.pair ? el('div', 'soft', '👥 у парі з ' + s.pair.name) : null, s.note ? el('div', 'soft', '✎ ' + s.note) : null]),
+    s.account !== s.id ? el('span', 'pill', 'рахунок пари') : el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s)),
   ]);
   r.onclick = () => { buzz(); studentSheet(s); };
   return r;
@@ -556,7 +629,7 @@ function renderMoney() {
     el('div', 'tiles', null, [el('div', 'tile', null, [a, el('span', 'lab', 'уроків за місяць')]), el('div', 'tile', null, [b, el('span', 'lab', 'на суму, грн')]),
       el('div', 'tile', null, [c, el('span', 'lab', 'не оплачено, грн')]), el('div', 'tile', null, [el('span', 'num', String(debtors.length)), el('span', 'lab', 'боржників')])]),
     el('div', 'card', null, [el('span', 'lab', 'Не оплачено')].concat(debtors.length ? debtors.map((s) => {
-      const r = el('button', 'row', null, [el('span', '', null, [el('b', '', withIcon(s)), el('div', 'soft', -s.balance + ' ур. · ' + -s.balance * s.price + ' грн')]), el('span', 'pill red', 'борг ' + -s.balance)]);
+      const r = el('button', 'row', null, [el('span', '', null, [el('b', '', withIcon(s) + (s.pair && s.pair.mode === 'shared' ? ' і ' + s.pair.name : '')), el('div', 'soft', -s.balance + ' ур. · ' + -s.balance * s.price + ' грн')]), el('span', 'pill red', 'борг ' + -s.balance)]);
       r.onclick = () => studentSheet(s); return r;
     }).concat([btn('Нагадати всім боржникам', 'main', () => act({ a: 'debt' }))]) : [el('span', 'soft', 'Боргів нема. Пан Бантик задоволений.')])),
     ahead.length ? el('div', 'card', null, [el('span', 'lab', 'Оплачено наперед')].concat(ahead.map(studentRow))) : null,
