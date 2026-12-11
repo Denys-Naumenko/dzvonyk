@@ -10,6 +10,19 @@ export async function tg(env: Env, method: string, body: unknown): Promise<any> 
   return j;
 }
 
+/** Sends a file as a Telegram document: a multipart upload, since sendDocument takes no file body in JSON. */
+export async function sendDocument(env: Env, chat: number, filename: string, content: string | Uint8Array, caption?: string, mime = 'text/csv') {
+  const base = env.TG_API ?? 'https://api.telegram.org';
+  const fd = new FormData();
+  fd.append('chat_id', String(chat));
+  if (caption) { fd.append('caption', caption); fd.append('parse_mode', 'HTML'); }
+  fd.append('document', new Blob([content], { type: `${mime}; charset=utf-8` }), filename);
+  const j: any = await fetch(`${base}/bot${env.BOT_TOKEN}/sendDocument`, { method: 'POST', body: fd })
+    .then((r) => r.json()).catch((e) => ({ ok: false, description: String(e) }));
+  if (!j.ok) console.log('tg error', 'sendDocument', JSON.stringify(j));
+  return j;
+}
+
 export const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export type Btn = { text: string; callback_data: string };
 export const kb = (rows: Btn[][]) => ({ inline_keyboard: rows });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSlots, matchName, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
+import { checkHours, firstOverlap, freeSlots, hoursOf, ICONS, matchName, okIcon, overlaps, parseDuration, parseAbsent, parseAdjust, parsePrice, parseNote, parseDay, parseExtra, parseMove, parsePaid, parseReschedule, parseStudent, parseTime } from '../src/logic';
 import { dayStart, label, localToUtc, nextWeekday, parts } from '../src/time';
 
 describe('parsing', () => {
@@ -83,6 +83,100 @@ describe('free slots', () => {
   it('never offers the past or runs over the end of the day', () => {
     const free = freeSlots({ dayStart: ds, workStart: 15 * 60, workEnd: 18 * 60, dur: 60, busy: [], now: at(16, 10) });
     expect(free).toEqual([at(16, 30), at(17)]);
+  });
+});
+
+describe('lesson length', () => {
+  it('reads an optional length when adding a student', () => {
+    expect(parseStudent('Марк, вт чт 16:00, 450, 90 хв')).toEqual({ name: 'Марк', slots: [{ day: 2, time: 960 }, { day: 4, time: 960 }], price: 450, dur: 90 });
+    expect(parseStudent('Оля, вт 16:00 чт 17:30, 500, 45хв')?.dur).toBe(45);
+    expect(parseStudent('Оля, пт 15, 500 грн, 120 хвилин')).toMatchObject({ price: 500, dur: 120 });
+    expect(parseStudent('Марк, вт 16:00, 450')?.dur).toBeUndefined();
+    expect(parseStudent('Марк, вт 16:00, 90 хв')).toBeNull();
+    expect(parseStudent('Марк, вт 16:00, 450, 90')).toBeNull();
+  });
+  it('reads a new length for one student', () => {
+    expect(parseDuration('Марк тривалість 90')).toEqual({ name: 'марк', dur: 90 });
+    expect(parseDuration('Олі тривалість: 45 хв')).toEqual({ name: 'олі', dur: 45 });
+    expect(parseDuration('Марк тривалість')).toBeNull();
+    expect(parseDuration('Марк ціна 500')).toBeNull();
+  });
+  it('lessons clash only when their real intervals meet', () => {
+    const H = 3600000;
+    expect(overlaps(0, 90, 60 * 60000, 60)).toBe(true); // 16:00-17:30 and 17:00-18:00
+    expect(overlaps(0, 60, H, 60)).toBe(false); // back to back
+    expect(overlaps(H, 60, 0, 90)).toBe(true); // order does not matter
+    expect(overlaps(0, 45, 45 * 60000, 120)).toBe(false);
+    expect(overlaps(30 * 60000, 30, 0, 120)).toBe(true); // one inside the other
+  });
+  it('finds the first overlap among lessons of different lengths', () => {
+    const m = 60000;
+    expect(firstOverlap([{ ts: 0, dur: 60 }, { ts: 60 * m, dur: 90 }, { ts: 150 * m, dur: 30 }])).toBeNull();
+    expect(firstOverlap([{ ts: 150 * m, dur: 30 }, { ts: 0, dur: 90 }, { ts: 60 * m, dur: 60 }])).toEqual({ ts: 60 * m, dur: 60 });
+    // A long lesson that covers two later ones is caught at its neighbour.
+    expect(firstOverlap([{ ts: 0, dur: 120 }, { ts: 30 * m, dur: 30 }, { ts: 90 * m, dur: 30 }])).toEqual({ ts: 30 * m, dur: 30 });
+  });
+});
+
+describe('free slots with real lengths', () => {
+  const ds = localToUtc(2026, 12, 15, 0);
+  const at = (h: number, m = 0) => ds + (h * 60 + m) * 60000;
+  it('a 90-minute lesson blocks the hour after it', () => {
+    const free = freeSlots({ dayStart: ds, workStart: 15 * 60, workEnd: 19 * 60, dur: 60, busy: [{ ts: at(16), dur: 90 }], now: ds, step: 30 });
+    expect(free).toEqual([at(15), at(17, 30), at(18)]);
+  });
+  it('a long new lesson does not fit before a short busy one', () => {
+    const free = freeSlots({ dayStart: ds, workStart: 15 * 60, workEnd: 19 * 60, dur: 90, busy: [{ ts: at(17), dur: 30 }], now: ds, step: 30 });
+    expect(free).toEqual([at(15), at(15, 30), at(17, 30)]); // 16:00 and 16:30 would run into 17:00
+  });
+  it('a bare number is a lesson as long as the new one, as before', () => {
+    expect(freeSlots({ dayStart: ds, workStart: 15 * 60, workEnd: 18 * 60, dur: 60, busy: [at(16)], now: ds }))
+      .toEqual(freeSlots({ dayStart: ds, workStart: 15 * 60, workEnd: 18 * 60, dur: 60, busy: [{ ts: at(16), dur: 60 }], now: ds }));
+  });
+});
+
+describe('working hours per day', () => {
+  it('falls back to the global hours', () => {
+    const h = hoursOf(null, 540, 1260);
+    expect(Object.keys(h)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(h[3]).toEqual([540, 1260]);
+    expect(hoursOf('not json', 600, 1200)[7]).toEqual([600, 1200]);
+  });
+  it('keeps days off and per-day hours', () => {
+    const h = hoursOf(JSON.stringify({ 1: [420, 1320], 6: null, 7: null }), 540, 1260);
+    expect(h[1]).toEqual([420, 1320]);
+    expect(h[2]).toEqual([540, 1260]);
+    expect(h[6]).toBeNull();
+    expect(h[7]).toBeNull();
+  });
+  it('accepts only sane hours from the Mini App', () => {
+    const week = { 1: [540, 1260], 2: [540, 1260], 3: [540, 1260], 4: [540, 1260], 5: [600, 1080], 6: null, 7: null };
+    expect(checkHours(week)).toEqual(week);
+    expect(checkHours({ ...week, 1: [400, 1260] })).toBeNull(); // before 07:00
+    expect(checkHours({ ...week, 1: [540, 1330] })).toBeNull(); // after 22:00
+    expect(checkHours({ ...week, 1: [900, 600] })).toBeNull(); // end before start
+    expect(checkHours({ ...week, 1: [541, 1260] })).toBeNull(); // not a 5-minute mark
+    expect(checkHours({ ...week, 1: '9-18' })).toBeNull();
+    const { 7: _, ...six } = week;
+    expect(checkHours(six)).toBeNull(); // every day is required
+    expect(checkHours({ 1: null, 2: null, 3: null, 4: null, 5: null, 6: null, 7: null })).toBeNull(); // at least one working day
+    expect(checkHours([1, 2])).toBeNull();
+  });
+  it('free slots follow the hours of the day', () => {
+    const ds = localToUtc(2026, 12, 15, 0);
+    expect(freeSlots({ dayStart: ds, workStart: 420, workEnd: 540, dur: 60, busy: [], now: 0, step: 60 })).toEqual([ds + 420 * 60000, ds + 480 * 60000]);
+  });
+});
+
+describe('icons', () => {
+  it('only the fixed set or nothing', () => {
+    expect(ICONS.length).toBeGreaterThanOrEqual(20);
+    expect(ICONS.every((i) => i.length <= 8)).toBe(true);
+    expect(okIcon('🐱')).toBe(true);
+    expect(okIcon('')).toBe(true);
+    expect(okIcon('<b>')).toBe(false);
+    expect(okIcon('🐱🐱')).toBe(false);
+    expect(okIcon(5)).toBe(false);
   });
 });
 

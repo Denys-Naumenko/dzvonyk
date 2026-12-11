@@ -18,7 +18,7 @@ export default {
       const out = [
         await tg(env, 'setWebhook', { url: `${url.origin}/tg`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] }),
         await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Дзвоник', web_app: { url: `${url.origin}/app/` } } }),
-        await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Почати' }, { command: 'help', description: 'Що я вмію' }, { command: 'cats', description: 'Котики, які тут працюють' }, { command: 'demo', description: 'Демо з тестовими даними' }] }),
+        await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Почати' }, { command: 'help', description: 'Що я вмію' }, { command: 'week', description: 'Тиждень' }, { command: 'export', description: 'Забрати свої дані' }, { command: 'cats', description: 'Котики, які тут працюють' }, { command: 'demo', description: 'Демо з тестовими даними' }] }),
       ];
       return Response.json(out.map((x) => x.ok === true));
     }

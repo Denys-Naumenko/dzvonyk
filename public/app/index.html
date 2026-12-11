@@ -109,6 +109,10 @@ button{cursor:pointer}
 .dayrow .btn{flex:none;width:52px;padding:8px 0}
 .dayrow input{border:2px solid var(--ink);border-radius:11px;padding:7px 10px;font-size:16px;background:var(--card);flex:1;min-width:0}
 .dayrow input:disabled{opacity:.3;border-style:dashed}
+.hrs b{flex:none;width:26px;font-size:13px;text-transform:uppercase}
+.dayrow.hrs .btn{width:auto;padding:8px 8px;font-size:13px}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}
+.icons .btn{padding:6px 0;font-size:20px;line-height:1.2;min-width:0}
 .linkbox{border:2px dashed var(--ink);border-radius:11px;padding:8px 10px;font-size:12px;word-break:break-all;background:var(--paper)}
 
 #nav{position:fixed;left:0;right:0;bottom:0;z-index:4;display:none;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--paper) 30%)}
@@ -131,6 +135,47 @@ body.demo #root{padding-bottom:300px}
 .hero.g .cat{margin-right:26px}
 .skel{height:92px;border:2.5px dashed var(--grid);border-radius:18px;animation:blink 1s ease-in-out infinite}
 @keyframes blink{50%{opacity:.4}}
+/* statistics: hand-made charts in the same ink-and-flat style */
+.lvl{display:flex;align-items:center;gap:12px}
+.lvl>div{min-width:0}
+.lvl b{font-family:"Unbounded",sans-serif;font-size:17px;line-height:1.15;display:block;overflow-wrap:anywhere}
+.badge{flex:none;width:62px;height:62px;border:2.5px solid var(--ink);border-radius:50%;background:var(--bell);box-shadow:3px 3px 0 var(--ink);display:grid;place-items:center;font-size:30px;line-height:1;animation:pop .5s cubic-bezier(.3,1.5,.4,1) both}
+.badge.sm{width:34px;height:34px;font-size:17px;box-shadow:2px 2px 0 var(--ink);border-width:2px}
+.prog{height:18px;border:2px solid var(--ink);border-radius:99px;background:var(--paper);overflow:hidden}
+.prog>i{display:block;height:100%;width:var(--w);background:var(--mint);border-right:2px solid var(--ink);animation:fill 1.1s cubic-bezier(.2,.9,.3,1) .15s both}
+.prog.sm{height:10px;border-width:1.5px}
+.prog.full>i,.prog.zero>i{border-right:0}
+@keyframes fill{from{width:0}}
+.bars{display:flex;align-items:flex-end;gap:5px;padding-top:4px}
+.bcol{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+.bcol .v{font-size:11px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;white-space:pre;line-height:1.2}
+.bar{display:flex;flex-direction:column;min-height:3px;border:2px solid var(--ink);border-radius:7px 7px 3px 3px;background:var(--blue);overflow:hidden;transform-origin:50% 100%;animation:grow .7s cubic-bezier(.2,.9,.3,1.15) both;animation-delay:calc(var(--i,0)*70ms)}
+.bar.zero{border-style:dashed;background:none}
+.bcol.now .bar{background:var(--bell)}
+.bar>.plan{flex:none;background:repeating-linear-gradient(-45deg,var(--card) 0 4px,#ffe27a 4px 8px);border-bottom:2px dashed var(--ink)}
+.bar>.plan:last-child{border-bottom:0}
+@keyframes grow{from{transform:scaleY(0)}}
+.bcol .wk{font-size:10px;font-weight:700;color:var(--soft);text-align:center;white-space:nowrap}
+.bcol.now .wk{color:var(--ink);font-weight:900}
+.legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--soft)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:16px;height:12px;border:1.5px solid var(--ink);border-radius:3px;background:var(--blue)}
+.legend i.y{background:var(--bell)}.legend i.pl{background:repeating-linear-gradient(-45deg,var(--card) 0 3px,#ffe27a 3px 6px)}
+.legend i.l0{background:var(--card)}.legend i.l1{background:#fff1b8}.legend i.l2{background:#ffde6b}.legend i.l3{background:var(--bell)}.legend i.l4{background:var(--red)}
+.heat{display:grid;grid-template-columns:40px repeat(7,minmax(0,1fr));gap:3px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+.heat .hh{color:var(--soft);text-align:right;padding-right:4px;line-height:22px}
+.heat .hd{text-align:center;color:var(--soft);text-transform:uppercase;font-weight:800}
+.heat .c{height:22px;border:1.5px solid var(--ink);border-radius:5px;background:var(--card);display:grid;place-items:center;animation:pop .35s cubic-bezier(.3,1.5,.4,1) both;animation-delay:calc(var(--i,0)*5ms)}
+.heat .c.l1{background:#fff1b8}.heat .c.l2{background:#ffde6b}.heat .c.l3{background:var(--bell)}.heat .c.l4{background:var(--red);color:#fff}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.podium>div{border:2px solid var(--ink);border-radius:12px 12px 4px 4px;background:var(--lilac);padding:8px 4px;text-align:center;display:flex;flex-direction:column;gap:2px;font-size:12px;animation:grow .6s cubic-bezier(.2,.9,.3,1.2) both;transform-origin:50% 100%}
+.podium>div:nth-child(2){background:var(--bell);padding-top:18px;box-shadow:3px 3px 0 var(--ink)}
+.podium b{font-size:13px;overflow-wrap:anywhere}.podium .medal{font-size:22px;line-height:1}
+.srow .who{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.srow .who>b{overflow-wrap:anywhere}
+.tag{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;border:1.5px solid var(--ink);border-radius:99px;padding:0 6px;margin-left:6px;background:var(--lilac);vertical-align:2px}
+.tag.new{background:var(--mint)}
+.sslot{height:180px;border:2.5px dashed var(--grid);border-radius:18px;animation:blink 1s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important}}
 </style>
 </head>
@@ -148,12 +193,17 @@ if (W) { W.ready(); W.expand(); }
 const init = (W && W.initData) || '';
 const $ = (id) => document.getElementById(id);
 const root = $('root'), sheet = $('sheet'), sheetBody = $('sheetBody'), toastEl = $('toast'), nav = $('nav'), navIn = $('navIn');
-let state = null, tab = 'today', month = null, monthOff = 0, ticker = null;
+let state = null, tab = 'today', month = null, monthOff = 0, ticker = null, stats = null, statsWait = null;
 const buzz = (kind) => { try { W && W.HapticFeedback && (kind === 'ok' ? W.HapticFeedback.notificationOccurred('success') : W.HapticFeedback.impactOccurred('light')); } catch (e) {} };
 
 // A reason to smile for the day. Well-known international and Ukrainian days only; a day without one shows nothing.
 const FEAST = {"01-01":"Новий рік","01-02":"Всесвітній день інтроверта","01-04":"Всесвітній день азбуки Брайля","01-06":"Богоявлення","01-10":"День кімнатних рослин","01-11":"Міжнародний день «дякую»","01-14":"Старий Новий рік","01-15":"День Вікіпедії","01-18":"День Вінні-Пуха","01-19":"День попкорну","01-20":"День пінгвінів","01-21":"Міжнародний день обіймів","01-22":"День Соборності України","01-23":"День почерку","01-24":"Міжнародний день освіти","01-25":"День студентів","01-26":"Міжнародний день митниці","01-28":"День захисту персональних даних","01-29":"День пазлів","01-30":"День круасана","02-02":"День бабака","02-09":"Всесвітній день піци","02-10":"Всесвітній день бобових","02-11":"День жінок і дівчат у науці","02-12":"Міжнародний день Дарвіна","02-13":"Всесвітній день радіо","02-14":"День святого Валентина","02-17":"День спонтанної доброти","02-19":"День захисту морських ссавців","02-21":"Міжнародний день рідної мови","02-22":"Всесвітній день скаутів","02-27":"Міжнародний день білого ведмедя","02-29":"Високосний день","03-01":"День кота","03-03":"Всесвітній день дикої природи","03-04":"Всесвітній день інженерії","03-08":"Міжнародний жіночий день","03-14":"День числа π","03-15":"Всесвітній день споживача","03-17":"День святого Патрика","03-18":"День вторинної переробки","03-20":"Міжнародний день щастя","03-21":"Всесвітній день поезії","03-22":"Всесвітній день води","03-23":"Всесвітній метеорологічний день","03-25":"День читання Толкіна","03-27":"Міжнародний день театру","03-31":"Всесвітній день резервного копіювання","04-01":"День сміху","04-02":"Міжнародний день дитячої книги","04-06":"Міжнародний день спорту","04-07":"Всесвітній день здоров'я","04-12":"День польоту людини в космос","04-15":"Всесвітній день мистецтва","04-16":"Всесвітній день голосу","04-18":"День пам'яток і історичних місць","04-20":"День китайської мови","04-21":"День творчості та інновацій","04-22":"День Землі","04-23":"Всесвітній день книги","04-25":"Всесвітній день пінгвінів","04-26":"День інтелектуальної власності","04-29":"Міжнародний день танцю","04-30":"Міжнародний день джазу","05-01":"Міжнародний день праці","05-02":"Всесвітній день тунця","05-03":"День свободи преси","05-04":"День «Зоряних війн»","05-06":"День без дієт","05-09":"День Європи","05-12":"Міжнародний день медсестри","05-15":"Міжнародний день сім'ї","05-16":"Міжнародний день світла","05-17":"День електрозв'язку та інтернету","05-18":"Міжнародний день музеїв","05-20":"Всесвітній день бджіл","05-21":"Міжнародний день чаю","05-22":"День біорізноманіття","05-23":"Всесвітній день черепахи","05-24":"День слов'янської писемності","05-25":"День рушника","06-01":"День захисту дітей","06-03":"Всесвітній день велосипеда","06-05":"Всесвітній день довкілля","06-06":"День журналіста","06-07":"День безпеки харчових продуктів","06-08":"Всесвітній день океанів","06-14":"Всесвітній день донора крові","06-15":"Всесвітній день вітру","06-17":"День боротьби з опустелюванням","06-18":"Міжнародний день гастрономії","06-21":"Міжнародний день йоги","06-23":"Міжнародний олімпійський день","06-25":"День моряка","06-27":"День малого й середнього бізнесу","06-28":"День Конституції України","06-29":"Міжнародний день тропіків","06-30":"Міжнародний день астероїдів","07-02":"Всесвітній день НЛО","07-03":"День без пластикових пакетів","07-04":"День незалежності США","07-06":"Міжнародний день поцілунку","07-07":"Всесвітній день шоколаду","07-11":"Всесвітній день населення","07-14":"Національний день Франції","07-15":"День навичок молоді","07-16":"Всесвітній день змій","07-17":"Всесвітній день емодзі","07-18":"День Нельсона Мандели","07-20":"Міжнародний день шахів","07-26":"День мангрових лісів","07-28":"День Хрещення Русі-України","07-29":"Міжнародний день тигра","07-30":"Міжнародний день дружби","08-03":"День кавуна","08-04":"День печива з шоколадом","08-08":"Всесвітній день кішок","08-09":"День корінних народів","08-10":"Всесвітній день левів","08-12":"Міжнародний день молоді","08-13":"Міжнародний день шульги","08-17":"День чорних котів","08-19":"Всесвітній день фотографії","08-23":"День Державного прапора","08-24":"День Незалежності України","08-26":"Міжнародний день собак","09-01":"День знань","09-02":"Всесвітній день кокоса","09-05":"Міжнародний день благодійності","09-06":"День читання книги","09-07":"День чистого неба","09-08":"Міжнародний день грамотності","09-13":"День Роальда Дала","09-15":"Міжнародний день демократії","09-16":"День охорони озонового шару","09-18":"Всесвітній день бамбука","09-19":"День «говори як пірат»","09-21":"Міжнародний день миру","09-22":"День гобітів","09-23":"Міжнародний день мов жестів","09-26":"Європейський день мов","09-27":"Всесвітній день туризму","09-28":"День доступу до інформації","09-29":"Всесвітній день серця","09-30":"Всеукраїнський день бібліотек","10-01":"Міжнародний день кави","10-02":"Міжнародний день ненасильства","10-04":"Всесвітній день тварин","10-05":"Всесвітній день учителя","10-07":"Всесвітній день бавовни","10-08":"Всесвітній день восьминога","10-09":"Всесвітній день пошти","10-10":"День психічного здоров'я","10-11":"Міжнародний день дівчаток","10-15":"Всесвітній день миття рук","10-16":"Всесвітній день хліба","10-20":"Міжнародний день кухаря","10-24":"День ООН","10-25":"Всесвітній день пасти","10-27":"День української писемності та мови","10-28":"Всесвітній день анімації","10-29":"Всесвітній день інтернету","10-31":"Гелловін","11-01":"Всесвітній день вегана","11-10":"Всесвітній день науки","11-13":"Всесвітній день доброти","11-16":"Міжнародний день толерантності","11-17":"Міжнародний день студента","11-20":"Всесвітній день дітей","11-21":"Всесвітній день привітань","12-05":"Міжнародний день волонтера","12-06":"День святого Миколая","12-07":"День цивільної авіації","12-10":"День прав людини","12-11":"Міжнародний день гір","12-15":"Міжнародний день чаю","12-25":"Різдво","12-31":"Переддень Нового року"};
 const DAYS = ['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+// The server sends both lists; these are only for data that comes without them.
+const ICONS = ['🐱', '🐶', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐸', '🐵', '🦄', '🐙', '🦉', '🐢', '🐝', '⭐', '🌟', '🌈', '🚀', '⚽', '🏀', '🎾', '🎨', '🎸', '📚'];
+const DURS = [30, 45, 60, 90, 120];
+/** "🐱 Марк" when the student has an icon. */
+const withIcon = (x) => (x.icon ? x.icon + ' ' : '') + x.name;
 
 function el(tag, cls, text, kids) {
   const e = document.createElement(tag);
@@ -192,6 +242,7 @@ async function api(path, body) {
   if (DEMO) {
     if (path.startsWith('/api/state')) return demoData(TOUR[demoStep][0]);
     if (path.startsWith('/api/month')) return demoMonth();
+    if (path.startsWith('/api/stats')) return demoStats(TOUR[demoStep][0]);
     if (body && body.a === 'slots') return { slots: demoData('tutor').days.flatMap((d) => d.items.filter((i) => i.kind === 'free').slice(0, 4).map((i) => ({ ts: i.ts, when: d.d + ' ' + d.date + ' ' + i.t }))) };
     return { ok: true, paid: body && body.a === 'pay' && body.n > 0, msg: 'Це демо: тут нічого не зберігається. У справжньому розкладі ця кнопка спрацює.' };
   }
@@ -210,6 +261,7 @@ async function act(body, keepSheet) {
   return r;
 }
 async function load() {
+  stats = null; // lessons or payments may have changed
   try { state = await api('/api/state'); } catch (e) { state = { error: 'Нема зв\'язку. Спробуй ще раз.' }; }
   render();
 }
@@ -284,7 +336,7 @@ async function moveSheet(id, title) {
 function renderStudent() {
   const out = [hero('Мої уроки', 'Тут усе про твої заняття.', 'bilyi', 'bob', FEAST[mdOf(Date.now())])];
   state.students.forEach((s) => {
-    if (state.students.length > 1) out.push(el('h2', '', s.name));
+    if (state.students.length > 1) out.push(el('h2', '', withIcon(s)));
     const first = s.lessons[0];
     s.lessons.filter((l) => l.pending).forEach((l) => {
       const p = l.pending;
@@ -295,13 +347,14 @@ function renderStudent() {
     });
     if (first) {
       out.push(el('div', 'card next', null, [
-        el('span', 'lab', first.absent ? 'Репетитора не буде, обери новий час' : 'Найближчий урок'), el('span', 'big', first.when), countdown(first.ts),
+        el('span', 'lab', first.absent ? 'Репетитора не буде, обери новий час' : 'Найближчий урок'), el('span', 'big', first.when), first.dur ? el('span', '', 'Урок триває ' + first.dur + ' хв') : null, countdown(first.ts),
         el('div', 'btns', null, [
           first.absent || first.confirmed ? null : btn('Буду', 'main', () => act({ a: 'ok', id: first.id })),
           first.confirmed ? el('span', 'pill ok', '✓ підтверджено') : null,
           btn('Перенести', '', () => moveSheet(first.id, first.when)), btn('Скасувати', '', () => lessonSheet(first.id, first.when))]),
       ]));
     } else out.push(el('div', 'card', null, [nap('Найближчих уроків нема.')]));
+    out.push(studentStatsSlot(s.id, state.students.length > 1 ? s.name : ''));
     if (s.lessons.length > 1) out.push(el('div', 'card', null, [el('span', 'lab', 'Далі')].concat(s.lessons.slice(1).map((l) => {
       const r = el('button', 'row', null, [el('span', '', l.when), el('span', 'pill' + (l.moved || l.absent ? ' y' : ''), l.absent ? 'обери час' : l.extra ? 'додатковий' : l.moved ? 'перенесено' : 'за розкладом')]);
       r.onclick = () => lessonSheet(l.id, l.when);
@@ -310,7 +363,10 @@ function renderStudent() {
     const num = el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), String(s.balance));
     out.push(el('div', 'card', null, [el('span', 'lab', 'Оплата'), el('div', 'row', null, [
       el('span', '', null, [el('b', '', s.balance > 0 ? 'Оплачено наперед уроків: ' + s.balance : s.balance < 0 ? 'Не оплачено: ' + -s.balance + ' ур., ' + -s.balance * s.price + ' грн' : 'Усе оплачено'), el('div', 'soft', s.sched + ' · ' + s.price + ' грн за урок')]), num])]
-      .concat(s.history.length ? [el('span', 'lab', 'Історія')].concat(s.history.map((h) => el('div', 'row', null, [el('span', 'soft', h.text), el('span', 'pill' + (h.n > 0 ? ' ok' : ''), (h.n > 0 ? '+' : '') + h.n)]))) : [])));
+      .concat(s.history.length ? [el('span', 'lab', 'Історія')].concat(s.history.map((h) => el('div', 'row', null, [el('span', 'soft', h.text), el('span', 'pill' + (h.n > 0 ? ' ok' : h.kind === 'noshow' ? ' red' : ''), (h.n > 0 ? '+' : '') + h.n)]))) : [])));
+    // The student picks their own icon; tapping the current one takes it off.
+    out.push(el('div', 'card', null, [el('span', 'lab', s.icon ? 'Твоя іконка: ' + s.icon + '. Тисни ще раз, щоб прибрати' : 'Обери собі іконку'),
+      el('div', 'icons', null, (s.icons || ICONS).map((v) => btn(v, v === s.icon ? 'on' : '', () => act({ a: 'icon', id: s.id, icon: v === s.icon ? '' : v }))))]));
   });
   const ta = el('textarea'); ta.placeholder = 'Наприклад: захворів, сьогодні не прийду'; ta.maxLength = 1000;
   out.push(el('div', 'card', null, [el('span', 'lab', 'Написати репетитору'), el('div', 'field', null, [ta]),
@@ -323,17 +379,28 @@ const mdOf = (ts) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'E
 const TABS = [['today', 'Сьогодні', '☀'], ['week', 'Тиждень', '▤'], ['month', 'Місяць', '▦'], ['students', 'Учні', '☺'], ['money', 'Гроші', '₴']];
 function drawNav() {
   navIn.replaceChildren(...TABS.map(([k, t, ic]) => {
-    const b = el('button', 'tab' + (tab === k ? ' on' : ''), null, [el('i', '', ic), el('span', '', t)]);
+    const b = el('button', 'tab' + (tab === k || (tab === 'stats' && k === 'money') ? ' on' : ''), null, [el('i', '', ic), el('span', '', t)]);
     b.onclick = () => { buzz(); tab = k; render(); window.scrollTo({ top: 0 }); if (k === 'month' && !month) loadMonth(); };
     return b;
   }));
 }
 function lessonRow(i, d) {
-  const marks = (i.absent ? ' · тебе не буде' : '') + (i.extra ? ' · разовий' : i.moved ? ' · перенесено' : '') + (i.asks ? ' · просить перенести' : '');
-  const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : '') + (i.absent ? ' off' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', i.name + marks), i.confirmed ? el('span', 'pill ok', '✓') : null]);
+  const marks = (i.dur && i.dur !== state.dur ? ' · ' + i.dur + ' хв' : '') + (i.absent ? ' · тебе не буде' : '') + (i.extra ? ' · разовий' : i.moved ? ' · перенесено' : '') + (i.asks ? ' · просить перенести' : '');
+  const r = el('button', 'les' + (i.kind === 'wait' ? ' wait' : '') + (i.absent ? ' off' : ''), null, [el('span', 'tm', i.t), el('span', 'nm', withIcon(i) + marks), i.confirmed ? el('span', 'pill ok', '✓') : null]);
   const st = state.students.find((s) => s.name === i.name);
-  r.onclick = () => { buzz(); lessonSheet(i.id, i.name.split(',')[0] + ', ' + d.d + ' ' + i.t, st && st.note ? el('p', 'soft', '✎ ' + st.note) : null); };
+  const title = withIcon({ name: i.name.split(',')[0], icon: i.icon }) + ', ' + d.d + ' ' + i.t;
+  r.onclick = () => {
+    buzz();
+    if (i.kind === 'lesson' && !i.absent && i.ts <= Date.now()) return startedSheet(i.id, title);
+    lessonSheet(i.id, title, st && st.note ? el('p', 'soft', '✎ ' + st.note) : null);
+  };
   return r;
+}
+/** A lesson that already started cannot be moved; the tutor can only say how it went. */
+function startedSheet(id, title) {
+  openSheet([el('h2', '', title),
+    el('p', 'soft', 'Урок уже почався. Якщо учня нема і ніхто не попередив, зарахуй урок: сім\'ї напишу, чому він рахується. Якщо урок не відбувся з іншої причини, він не піде в оплату.'),
+    el('div', 'btns', null, [btn('Учня не було, зарахувати', 'danger', () => act({ a: 'noshow', id })), btn('Не відбувся, не рахувати', '', () => act({ a: 'undo', id }))])]);
 }
 function absentSheet(d) {
   const n = d.items.filter((i) => i.kind === 'lesson' && !i.absent).length;
@@ -344,17 +411,17 @@ function absentSheet(d) {
 function dayCard(d, n) {
   const busy = d.items.filter((i) => i.kind !== 'free'), fr = freeRanges(d.items, state.dur), cnt = busy.filter((i) => i.kind === 'lesson').length;
   const body = busy.map((i) => lessonRow(i, d));
-  if (!busy.length) body.push(nap('Уроків нема. Сплюх відпочиває.'));
+  if (!busy.length) body.push(nap(d.off ? 'Вихідний. Сплюх відпочиває.' : 'Уроків нема. Сплюх відпочиває.'));
   if (fr.length) { const f = el('div', 'free', 'Вільно: '); f.appendChild(el('b', '', fr.join(', '))); body.push(f); }
-  const head = el('button', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', cnt ? cnt + ' ур.' : '')]);
+  const head = el('button', 'dhead', null, [el('span', '', d.d.toUpperCase() + ' ' + d.date), n === 0 ? el('span', 'today', 'сьогодні') : el('span', '', cnt ? cnt + ' ур.' : d.off ? 'вихідний' : '')]);
   head.onclick = () => { buzz(); absentSheet(d); };
   return el('div', 'dcard', null, [head, FEAST[d.md] ? el('div', 'dfeast', '★ ' + FEAST[d.md]) : null, el('div', 'dbody', null, body)]);
 }
 function askCard(p) {
   return el('div', 'card ask', null, [cat('kytsia', 'sway'), el('div', '', null, p.by === 'student'
-    ? [el('b', '', p.name + ' просить перенести'), el('span', 'soft', p.from + ' → ' + p.to),
+    ? [el('b', '', withIcon(p) + ' просить перенести'), el('span', 'soft', p.from + ' → ' + p.to),
        el('div', 'btns', null, [btn('Так', 'main', () => act({ a: 'resolve', id: p.id, yes: true })), btn('Ні', '', () => act({ a: 'resolve', id: p.id, yes: false }))])]
-    : [el('b', '', 'Чекаю на «так»: ' + p.name), el('span', 'soft', p.from + ' → ' + p.to), el('div', 'btns', null, [btn('Уже домовились, перенести', '', () => act({ a: 'force', id: p.id }))])])]);
+    : [el('b', '', 'Чекаю на «так»: ' + withIcon(p)), el('span', 'soft', p.from + ' → ' + p.to), el('div', 'btns', null, [btn('Уже домовились, перенести', '', () => act({ a: 'force', id: p.id }))])])]);
 }
 function tile(label, value, suffix, go) {
   const num = el('span', 'num', '0');
@@ -373,7 +440,7 @@ function renderToday() {
     el('div', 'tiles', null, [tile('уроків сьогодні', todayN, '', go('week')), tile('на тижні', weekN, '', go('week')), tile('чекають «так»', state.pending.length, '', () => {}), tile('борг, грн', state.money.debt, '', go('money'))]),
   ];
   state.pending.forEach((p) => out.push(askCard(p)));
-  if (nx) out.push(el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', nx.name), el('span', '', nextDay.d + ' ' + nextDay.date + ', ' + nx.t), countdown(nx.ts),
+  if (nx) out.push(el('div', 'card next', null, [el('span', 'lab', 'Найближчий урок'), el('span', 'big', withIcon(nx)), el('span', '', nextDay.d + ' ' + nextDay.date + ', ' + nx.t), countdown(nx.ts),
     el('div', 'btns', null, [btn('Перенести', '', () => moveSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t)), btn('Скасувати', '', () => lessonSheet(nx.id, nx.name + ', ' + nextDay.d + ' ' + nx.t))])]));
   else out.push(el('div', 'card', null, [nap(state.students.length ? 'На цьому тижні уроків більше нема.' : 'Учнів ще нема. Додай першого у вкладці «Учні».')]));
   out.push(dayCard(d0, 0));
@@ -381,8 +448,11 @@ function renderToday() {
   return out;
 }
 function undoSheet() {
-  openSheet([el('h2', '', 'Який урок не відбувся?'), el('p', 'soft', 'Поверну його на рахунок учня і попереджу сім\'ю. Тут уроки за останні три дні.')]
-    .concat(state.recent.length ? state.recent.map((l) => { const r = el('button', 'row', null, [el('span', '', l.when + ' · ' + l.name), el('span', 'pill', 'не відбувся')]); r.onclick = () => act({ a: 'undo', id: l.id }); return r; }) : [nap('Проведених уроків за три дні нема.')]));
+  openSheet([el('h2', '', 'Урок не відбувся?'), el('p', 'soft', 'Уроки за останні три дні. «Не відбувся»: поверну урок на рахунок. «Учня не було»: урок рахується, а сім\'ї напишу, що про пропуск не попередили вчасно.')]
+    .concat(state.recent.length ? state.recent.map((l) => el('div', 'field', null, [
+      el('div', 'row', null, [el('span', '', l.when + ' · ' + withIcon(l)), l.status === 'noshow' ? el('span', 'pill red', 'учня не було') : el('span', 'pill ok', 'проведено')]),
+      el('div', 'btns', null, [btn('Не відбувся', '', () => act({ a: 'undo', id: l.id })), l.status === 'noshow' ? null : btn('Учня не було', 'danger', () => act({ a: 'noshow', id: l.id }))])]))
+      : [nap('Проведених уроків за три дні нема.')]));
 }
 function renderWeek() {
   const total = state.days.reduce((a, d) => a + d.items.filter((i) => i.kind === 'lesson').length, 0);
@@ -403,7 +473,7 @@ function renderMonth() {
     const c = el('button', 'cell' + (d.today ? ' today' : d.items.length ? ' has' : '') + (d.past ? ' past' : ''), String(d.d), [d.items.length ? el('small', '', String(d.items.length)) : null, FEAST[d.md] ? el('span', 'star', '★') : null]);
     c.style.setProperty('--i', i);
     c.onclick = () => { buzz(); openSheet([el('h2', '', d.d + ' ' + month.title.toLowerCase() + ', ' + DAYS[d.wd]), FEAST[d.md] ? el('span', 'feast', '★ ' + FEAST[d.md]) : null]
-      .concat(d.items.length ? d.items.map((x) => el('div', 'row', null, [el('span', '', x.t + ' · ' + x.name), el('span', 'pill' + (x.st === 'done' ? ' ok' : x.st === 'absent' ? ' y' : ''), x.st === 'done' ? 'проведено' : x.st === 'absent' ? 'тебе не буде' : x.st === 'plan' ? 'за розкладом' : 'у плані')])) : [nap('Уроків нема.')])); };
+      .concat(d.items.length ? d.items.map((x) => el('div', 'row', null, [el('span', '', x.t + ' · ' + withIcon(x)), el('span', 'pill' + (x.st === 'done' ? ' ok' : x.st === 'noshow' ? ' red' : x.st === 'absent' ? ' y' : ''), x.st === 'done' ? 'проведено' : x.st === 'noshow' ? 'учня не було' : x.st === 'absent' ? 'тебе не буде' : x.st === 'plan' ? 'за розкладом' : 'у плані')])) : [nap('Уроків нема.')])); };
     cal.appendChild(c);
   });
   const step = (n) => () => { monthOff += n; month = null; render(); loadMonth(); };
@@ -416,6 +486,15 @@ function studentForm(s) {
   name.value = s ? s.name : ''; name.maxLength = 40; name.placeholder = 'Марк';
   price.value = s ? s.price : ''; price.inputMode = 'numeric'; price.placeholder = '450';
   note.value = s ? s.note : ''; note.maxLength = 200; note.placeholder = '7 клас, готуємось до НМТ, мама Ірина';
+  // One button stays lit: the chosen length, and the chosen icon.
+  const choice = (values, cur, label, cls) => {
+    const out = { v: cur };
+    const bs = values.map((v) => { const b = btn(label(v), v === cur ? 'on' : '', () => { out.v = v; bs.forEach((x) => x.classList.toggle('on', x === b)); }); return b; });
+    out.node = el('div', cls, null, bs);
+    return out;
+  };
+  const dur = choice(state.durs || DURS, s ? s.dur || state.dur : state.dur, (v) => v + ' хв', 'btns');
+  const icon = choice([''].concat(state.icons || ICONS), s ? s.icon || '' : '', (v) => v || 'без', 'icons');
   const rows = DAYS.slice(1).map((d, i) => {
     const cur = s && s.slots.find((x) => x.day === i + 1);
     const time = el('input'); time.type = 'time'; time.step = 300; time.value = cur ? hm(cur.time) : '16:00'; time.disabled = !cur;
@@ -426,19 +505,21 @@ function studentForm(s) {
     el('label', 'field', null, [el('span', 'lab', 'Ім\'я'), name]),
     el('div', 'field', null, [el('span', 'lab', 'Дні й час. Тисни на день')].concat(rows.map((r) => r.row))),
     el('label', 'field', null, [el('span', 'lab', 'Ціна уроку, грн'), price]),
+    el('div', 'field', null, [el('span', 'lab', 'Урок триває. Зазвичай у тебе ' + state.dur + ' хв'), dur.node]),
+    el('div', 'field', null, [el('span', 'lab', 'Іконка. Учень може обрати її сам'), icon.node]),
     el('label', 'field', null, [el('span', 'lab', 'Помітка. Бачиш лише ти'), note]),
     btn(s ? 'Зберегти' : 'Додати учня', 'main wide', () => {
       const slots = rows.map((r, i) => (r.b.classList.contains('on') && r.time.value ? { day: i + 1, time: toMin(r.time.value) } : null)).filter(Boolean);
       if (!name.value.trim()) return toast('Напиши ім\'я.');
       if (!slots.length) return toast('Обери хоча б один день.');
       if (!/^\d+$/.test(price.value.trim())) return toast('Ціна має бути числом.');
-      act(Object.assign({ a: s ? 'edit' : 'add', name: name.value, price: +price.value, note: note.value, slots }, s ? { id: s.id } : {}));
+      act(Object.assign({ a: s ? 'edit' : 'add', name: name.value, price: +price.value, note: note.value, slots, dur: dur.v, icon: icon.v }, s ? { id: s.id } : {}));
     })]);
 }
 function studentSheet(s) {
   const link = el('div', 'linkbox', s.link);
-  openSheet([el('h2', '', s.name), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
-    el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', s.price + ' грн за урок')]), el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s))]),
+  openSheet([el('h2', '', withIcon(s)), s.note ? el('p', 'soft', '✎ ' + s.note + ' (бачиш лише ти)') : null,
+    el('div', 'row', null, [el('span', '', null, [el('b', '', s.sched || 'без постійного розкладу'), el('div', 'soft', s.price + ' грн за урок' + (s.dur ? ' · ' + s.dur + ' хв' : ''))]), el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s))]),
     el('span', 'lab', 'Записати оплату, уроків'),
     el('div', 'btns', null, [1, 4, 8].map((n) => btn('+' + n, 'main', () => act({ a: 'pay', id: s.id, n }))).concat([btn('−1', '', () => act({ a: 'pay', id: s.id, n: -1 }))])),
     el('span', 'lab', s.joined ? 'Підключено до бота: ' + s.joined : 'До бота ще ніхто не підключився'), link,
@@ -446,14 +527,15 @@ function studentSheet(s) {
       s.balance < 0 ? btn('Нагадати про борг', '', () => act({ a: 'debt', id: s.id })) : null]),
     el('div', 'btns', null, [btn('Змінити', '', () => studentForm(s)), btn('Разовий урок', '', async () => {
       openSheet([el('p', 'soft', 'Шукаю вільні години…')]);
-      const free = state.days.flatMap((d) => d.items.filter((i) => i.kind === 'free').map((i) => ({ ts: i.ts, when: d.d + ' ' + d.date + ' ' + i.t })));
-      slotPicker('Разовий урок: ' + s.name, free, (x) => act({ a: 'extra', id: s.id, ts: x.ts }));
+      // Asked from the server: the free hours depend on this student's lesson length.
+      const r = await api('/api/act', { a: 'slots', sid: s.id });
+      slotPicker('Разовий урок: ' + s.name, r.slots || [], (x) => act({ a: 'extra', id: s.id, ts: x.ts }));
     }), btn('Прибрати', 'danger', () => openSheet([el('h2', '', 'Прибрати учня ' + s.name + '?'), el('p', 'soft', 'Майбутні уроки зникнуть із розкладу, посилання перестане працювати. Сім\'ю попереджу.' + (s.balance ? ' На рахунку зараз: ' + balanceText(s) + '.' : '')),
       el('div', 'btns', null, [btn('Так, прибрати', 'danger', () => act({ a: 'del', id: s.id }))])]))])]);
 }
 function studentRow(s) {
   const r = el('button', 'row', null, [
-    el('span', '', null, [el('b', '', s.name), el('div', 'soft', (s.sched || 'без розкладу') + ' · ' + s.price + ' грн'), s.note ? el('div', 'soft', '✎ ' + s.note) : null]),
+    el('span', '', null, [el('b', '', withIcon(s)), el('div', 'soft', (s.sched || 'без розкладу') + ' · ' + s.price + ' грн' + (s.dur && s.dur !== state.dur ? ' · ' + s.dur + ' хв' : '')), s.note ? el('div', 'soft', '✎ ' + s.note) : null]),
     el('span', 'pill' + (s.balance < 0 ? ' red' : s.balance > 0 ? ' ok' : ''), balanceText(s)),
   ]);
   r.onclick = () => { buzz(); studentSheet(s); };
@@ -462,6 +544,7 @@ function studentRow(s) {
 function renderStudents() {
   return [hero('Учні', 'Усього: ' + state.students.length + '. Помітки бачиш лише ти.', 'kadet', 'bob', null, true),
     btn('＋ Додати учня', 'main wide', () => studentForm(null)),
+    state.students.length ? btn('📊 Рівні учнів і статистика', 'wide', () => { tab = 'stats'; render(); window.scrollTo({ top: 0 }); }) : null,
     state.students.length ? el('div', 'card', null, state.students.map(studentRow)) : el('div', 'card', null, [nap('Учнів ще нема. Тисни «Додати учня».')])];
 }
 function renderMoney() {
@@ -469,23 +552,213 @@ function renderMoney() {
   const a = el('span', 'num', '0'), b = el('span', 'num', '0'), c = el('span', 'num', '0');
   requestAnimationFrame(() => { countUp(a, m.done); countUp(b, m.earned); countUp(c, m.debt); });
   return [hero('Гроші', m.month + ': скільки проведено і хто винен.', 'bantyk', 'sway', null, true),
+    statsLink(),
     el('div', 'tiles', null, [el('div', 'tile', null, [a, el('span', 'lab', 'уроків за місяць')]), el('div', 'tile', null, [b, el('span', 'lab', 'на суму, грн')]),
       el('div', 'tile', null, [c, el('span', 'lab', 'не оплачено, грн')]), el('div', 'tile', null, [el('span', 'num', String(debtors.length)), el('span', 'lab', 'боржників')])]),
     el('div', 'card', null, [el('span', 'lab', 'Не оплачено')].concat(debtors.length ? debtors.map((s) => {
-      const r = el('button', 'row', null, [el('span', '', null, [el('b', '', s.name), el('div', 'soft', -s.balance + ' ур. · ' + -s.balance * s.price + ' грн')]), el('span', 'pill red', 'борг ' + -s.balance)]);
+      const r = el('button', 'row', null, [el('span', '', null, [el('b', '', withIcon(s)), el('div', 'soft', -s.balance + ' ур. · ' + -s.balance * s.price + ' грн')]), el('span', 'pill red', 'борг ' + -s.balance)]);
       r.onclick = () => studentSheet(s); return r;
     }).concat([btn('Нагадати всім боржникам', 'main', () => act({ a: 'debt' }))]) : [el('span', 'soft', 'Боргів нема. Пан Бантик задоволений.')])),
     ahead.length ? el('div', 'card', null, [el('span', 'lab', 'Оплачено наперед')].concat(ahead.map(studentRow))) : null,
-    el('span', 'soft', 'Рахунок ведеться в уроках: оплата додає, проведений урок знімає один. Сума за місяць рахується за поточною ціною кожного учня.')];
+    el('span', 'soft', 'Рахунок ведеться в уроках: оплата додає, проведений урок знімає один. Урок, на який учень не прийшов без попередження, теж рахується. Сума за місяць рахується за поточною ціною кожного учня.')];
+}
+/* ---------- statistics ---------- */
+// Loaded on demand and dropped on every load(), so it never shows stale numbers.
+function getStats() {
+  if (stats) return Promise.resolve(stats);
+  if (!statsWait) statsWait = api('/api/stats').catch(() => ({ error: 'Нема зв\'язку. Спробуй ще раз.' })).then((r) => { statsWait = null; stats = r; return r; });
+  return statsWait;
+}
+const MON = ['', 'січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
+/** Ukrainian plural: plural(3, 'урок', 'уроки', 'уроків'). */
+function plural(n, one, few, many) { const a = Math.abs(Math.round(n)) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; }
+const num1 = (x) => (Math.round(x * 10) / 10).toLocaleString('uk');
+function since(days) {
+  if (days < 1) return 'з сьогодні';
+  if (days < 31) return days + ' ' + plural(days, 'день', 'дні', 'днів');
+  const m = Math.floor(days / 30.44), y = Math.floor(m / 12), r = m % 12;
+  return y ? y + ' ' + plural(y, 'рік', 'роки', 'років') + (r ? ' ' + r + ' міс' : '') : m + ' міс';
+}
+const dmy = (ts) => new Intl.DateTimeFormat('uk', { timeZone: 'Europe/Kiev', day: '2-digit', month: '2-digit', year: 'numeric' }).format(ts);
+/** countUp for numbers that may have one decimal (hours). */
+function countTo(node, to, suffix) {
+  if (Number.isInteger(to)) return countUp(node, to, suffix);
+  const t0 = performance.now();
+  (function step(t) { const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3); node.textContent = num1(to * e) + (suffix || ''); if (k < 1) requestAnimationFrame(step); })(t0);
+}
+function statTile(label, value, suffix, text) {
+  const n = el('span', 'num', text != null ? text : '0');
+  if (text == null) requestAnimationFrame(() => countTo(n, value, suffix));
+  return el('div', 'tile', null, [n, el('span', 'lab', label)]);
+}
+function prog(pct, sm) {
+  const p = el('div', 'prog' + (sm ? ' sm' : '') + (pct >= 1 ? ' full' : pct <= 0 ? ' zero' : ''), null, [el('i')]);
+  p.style.setProperty('--w', Math.round(pct * 100) + '%');
+  p.setAttribute('role', 'progressbar'); p.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
+  return p;
+}
+/** Kind 2: a student's level from lessons; kind 3: the tutor's from hours. */
+function levelLeft(L, kind) {
+  if (!L.next) return 'Найвищий рівень. Далі тільки легенди.';
+  const left = Math.max(0, L.to - L.n);
+  return 'До «' + L.next + '» ще ' + (kind === 3 ? num1(left) + ' год' : left + ' ' + plural(left, 'урок', 'уроки', 'уроків')) + '.';
+}
+function ranksSheet(ranks, kind, cur) {
+  openSheet([el('h2', '', 'Котячі рівні'), el('p', 'soft', kind === 3 ? 'Рівень репетитора росте з годинами проведених уроків.' : 'Рівень учня росте з кожним уроком, на який він прийшов.')]
+    .concat(ranks.map((r, i) => el('div', 'row', null, [el('span', '', null, [el('b', '', r[1] + ' ' + r[0]), i === cur ? el('span', 'tag', 'ти тут') : null]),
+      el('span', 'pill' + (i < cur ? ' ok' : i === cur ? ' y' : ''), kind === 3 ? 'від ' + r[3] + ' год' : 'від ' + r[2] + ' ' + plural(r[2], 'уроку', 'уроків', 'уроків'))]))));
+}
+function levelCard(title, L, kind, ranks) {
+  return el('div', 'card', null, [el('span', 'lab', title),
+    el('div', 'lvl', null, [el('div', 'badge', L.emoji), el('div', '', null, [el('b', '', L.name), el('span', 'soft', 'Рівень ' + (L.i + 1) + ' з ' + ranks.length)])]),
+    prog(L.pct), el('span', 'soft', levelLeft(L, kind)),
+    btn('Усі рівні', '', () => ranksSheet(ranks, kind, L.i))]);
+}
+function statsLink() {
+  return el('div', 'card ask', null, [cat('shpyhun', 'peek'), el('div', '', null, [el('b', '', 'Статистика і котячі рівні'),
+    el('span', 'soft', 'Години по тижнях, години пік і хто з учнів найвірніший.'), btn('Відкрити', 'main', () => { tab = 'stats'; render(); window.scrollTo({ top: 0 }); })])]);
+}
+/** Bars with readable labels; `max` px for the tallest one. */
+function barChart(cols, max) {
+  const top = Math.max(1, ...cols.map((c) => c.a + (c.b || 0)));
+  const wrap = el('div', 'bars');
+  cols.forEach((c, i) => {
+    const total = c.a + (c.b || 0), bar = el('div', 'bar' + (total ? '' : ' zero'));
+    bar.style.height = Math.max(3, Math.round((total / top) * max)) + 'px';
+    bar.style.setProperty('--i', i);
+    if (c.b) { const p = el('div', 'plan'); p.style.height = Math.round((c.b / total) * 100) + '%'; bar.appendChild(p); }
+    wrap.appendChild(el('div', 'bcol' + (c.now ? ' now' : ''), null, [el('span', 'v', c.v), bar, el('span', 'wk', c.label)]));
+  });
+  return wrap;
+}
+function weekCard(weeks) {
+  const any = weeks.some((w) => w.held || w.planned);
+  const cols = weeks.map((w) => ({ a: w.held, b: w.planned, now: w.now, label: w.now ? 'цей' : w.label, v: w.held || w.planned ? num1(w.held) + (w.planned ? '\n+' + num1(w.planned) : '') : '0' }));
+  return el('div', 'card', null, [el('span', 'lab', 'Години по тижнях'), el('b', '', 'Скільки годин уроків за ' + weeks.length + ' ' + plural(weeks.length, 'тиждень', 'тижні', 'тижнів')),
+    any ? barChart(cols, 120) : nap('Ще жодної години. Перший урок, і тут виросте стовпчик.'),
+    any ? el('div', 'legend', null, [leg('', 'проведено'), leg('y', 'цей тиждень'), leg('pl', 'ще заплановано')]) : null,
+    el('span', 'soft', 'Рахую уроки, що відбулися, і пропуски без попередження: цей час теж був зайнятий.')]);
+}
+const leg = (cls, text) => el('span', '', null, [el('i', cls), document.createTextNode(text)]);
+function heatCard(heat) {
+  const flat = heat.flat(), max = Math.max(0, ...flat);
+  const head = [el('span', 'lab', 'Години пік'), el('b', '', 'Коли в тебе найбільше уроків, за 8 тижнів')];
+  if (!max) return el('div', 'card', null, head.concat([nap('Карта години пік заповниться, щойно пройдуть перші уроки.')]));
+  let h0 = 23, h1 = 0, best = [0, 0];
+  heat.forEach((row, d) => row.forEach((n, h) => { if (n) { h0 = Math.min(h0, h); h1 = Math.max(h1, h); if (n > heat[best[0]][best[1]]) best = [d, h]; } }));
+  const grid = el('div', 'heat', null, [el('span')].concat(DAYS.slice(1).map((d) => el('span', 'hd', d))));
+  let i = 0;
+  for (let h = h0; h <= h1; h++) {
+    grid.appendChild(el('span', 'hh', hm(h * 60)));
+    for (let d = 0; d < 7; d++) {
+      const n = heat[d][h], k = n / max, c = el('span', 'c' + (!n ? '' : k > 0.85 ? ' l4' : k > 0.5 ? ' l3' : k > 0.25 ? ' l2' : ' l1'), n ? String(n) : '');
+      c.title = DAYS[d + 1] + ' ' + hm(h * 60) + ': ' + n;
+      c.style.setProperty('--i', i++);
+      grid.appendChild(c);
+    }
+  }
+  const bn = heat[best[0]][best[1]];
+  return el('div', 'card', null, head.concat([grid,
+    el('div', 'legend', null, [leg('l0', 'нема'), leg('l1', 'рідко'), leg('l3', 'часто'), leg('l4', 'пік')]),
+    el('span', 'soft', 'Найгарячіше: ' + DAYS[best[0] + 1] + ' ' + hm(best[1] * 60) + ', ' + bn + ' ' + plural(bn, 'урок', 'уроки', 'уроків') + '. Цифра в клітинці означає уроки, що почалися о цій годині.')]));
+}
+function studentStatSheet(s, ranks) {
+  openSheet([el('h2', '', withIcon(s)), levelCard('Рівень', s.level, 2, ranks),
+    el('div', 'row', null, [el('span', '', 'Уроків відбулося'), el('b', '', String(s.done))]),
+    el('div', 'row', null, [el('span', '', 'Пропусків без попередження'), el('b', '', String(s.noshow))]),
+    el('div', 'row', null, [el('span', '', 'Відвідування'), el('span', 'pill' + attCls(s.att), s.att + '%')]),
+    el('div', 'row', null, [el('span', '', 'Перший урок'), el('b', '', dmy(s.first) + ', ' + since(s.days))])]);
+}
+const attCls = (a) => (a >= 90 ? ' ok' : a < 75 ? ' red' : ' y');
+function studentsCard(list, ranks) {
+  if (!list.length) return el('div', 'card', null, [el('span', 'lab', 'Учні'), nap('Тут з\'являться учні, щойно пройде хоч один урок.')]);
+  const olds = list.filter((s) => s.tag === 'old').length, news = list.filter((s) => s.tag === 'new').length;
+  const loyal = list.slice().sort((a, b) => a.first - b.first).slice(0, 3);
+  const podium = loyal.length === 3 ? el('div', 'podium', null, [loyal[1], loyal[0], loyal[2]].map((s, i) => el('div', '', null, [el('span', 'medal', ['🥈', '🥇', '🥉'][i]), el('b', '', withIcon(s)), el('span', 'soft', since(s.days))]))) : null;
+  const row = (s) => {
+    const r = el('button', 'row srow', null, [el('div', 'badge sm', s.level.emoji), el('span', 'who', null, [
+      el('b', '', null, [document.createTextNode(withIcon(s)), s.tag ? el('span', 'tag' + (s.tag === 'new' ? ' new' : ''), s.tag === 'old' ? 'олд' : 'новачок') : null]),
+      el('span', 'soft', s.level.name + ' · ' + s.done + ' ' + plural(s.done, 'урок', 'уроки', 'уроків')), prog(s.level.pct, true)]),
+      el('span', 'pill' + attCls(s.att), s.att + '%')]);
+    r.onclick = () => { buzz(); studentStatSheet(s, ranks); };
+    return r;
+  };
+  const box = el('div');
+  const fill = (all) => box.replaceChildren(...(all ? list : list.slice(0, 6)).map(row), all || list.length <= 6 ? el('span') : btn('Показати всіх: ' + list.length, '', () => fill(true)));
+  fill(false);
+  return el('div', 'card', null, [el('span', 'lab', 'Учні'), el('b', '', 'Найвірніші: хто з тобою найдовше'), podium || el('span', 'soft', loyal.map((s) => withIcon(s) + ', ' + since(s.days)).join(' · ')),
+    el('div', 'btns', null, [el('span', 'pill', 'олдів: ' + olds), el('span', 'pill ok', 'новачків: ' + news), el('span', 'pill y', 'усього: ' + list.length)]),
+    el('b', '', 'Хто скільки провчився і як ходить'), el('span', 'soft', 'Рівень за уроками, що відбулися. Відсоток: скільки уроків учень не пропустив.'), box]);
+}
+function renderStats() {
+  const head = hero('Успіхи', 'Статистика: години, години пік і котячі рівні.', 'shpyhun', 'peek', null, true);
+  const back = btn('‹ До грошей', '', () => { tab = 'money'; render(); });
+  if (!stats) { getStats().then(() => { if (tab === 'stats') render(); }); return [head, el('div', 'skel'), el('div', 'skel')]; }
+  if (stats.error || stats.role !== 'tutor') return [head, el('div', 'card', null, [el('span', '', stats.error || 'Статистика лише для репетитора.'), btn('Спробувати ще', 'main', () => { stats = null; render(); })]), back];
+  const S = stats;
+  return [head,
+    levelCard('Твій рівень: ' + num1(S.hours) + ' год уроків', S.level, 3, S.ranks),
+    el('div', 'tiles', null, [statTile('год цього тижня', S.week.held), statTile('ще заплановано, год', S.week.planned), statTile('уроків усього', S.lessons), statTile('учнів з уроками', S.students.length)]),
+    weekCard(S.weeks), heatCard(S.heat), studentsCard(S.students, S.ranks), back];
+}
+/** The student's own level and numbers, filled in when they arrive so the rest of the page shows at once. */
+function studentStatsSlot(id, who) {
+  const slot = el('div', 'sslot');
+  getStats().then((r) => {
+    const k = r && r.students && r.students.find((x) => x.id === id);
+    if (!slot.isConnected) return;
+    if (!k) return slot.remove();
+    const nodes = studentStatsNodes(k, r.ranks, who);
+    nodes.forEach((n) => n.style.setProperty('--i', 0));
+    slot.replaceWith(...nodes);
+  });
+  return slot;
+}
+function studentStatsNodes(k, ranks, who) {
+  const lvl = levelCard(who ? 'Рівень: ' + who : 'Мій рівень', k.level, 2, ranks);
+  if (!k.done && !k.noshow) { lvl.appendChild(el('span', 'soft', 'Перший урок попереду. Кошеня вже чекає!')); return [lvl]; }
+  const tiles = el('div', 'tiles', null, [statTile(plural(k.done, 'урок пройдено', 'уроки пройдено', 'уроків пройдено'), k.done), statTile('уроків поспіль без пропусків', k.streak.now),
+    statTile('рекорд серії', k.streak.best), statTile('вчишся з ' + dmy(k.first), 0, '', since(k.days))]);
+  const any = k.months.some((m) => m.n);
+  const chart = el('div', 'card', null, [el('span', 'lab', 'Уроки по місяцях'), el('b', '', 'Скільки уроків пройдено за пів року'),
+    any ? barChart(k.months.map((m, i) => ({ a: m.n, label: MON[m.m], v: String(m.n), now: i === k.months.length - 1 })), 90) : nap('Тут виростуть стовпчики, щойно пройдуть уроки.'),
+    el('span', 'soft', k.streak.now ? 'Серія: ' + k.streak.now + ' ' + plural(k.streak.now, 'урок', 'уроки', 'уроків') + ' поспіль без пропусків. Так тримати!' : 'Нова серія почнеться з наступного уроку. Попереджай про пропуск заздалегідь, і серія не зірветься.')]);
+  return [lvl, tiles, chart];
 }
 function settingsSheet() {
   const s = state.settings, o = state.opts;
   const row = (key, title, fmt) => el('div', 'field', null, [el('span', 'lab', title), el('div', 'btns', null, o[key].map((v) => btn(fmt(v), s[key] === v ? 'on' : '', async () => { const r = await act({ a: 'set', key, val: v }, true); if (r.ok) settingsSheet(); })))]);
+  // Working hours per weekday; older data without them means the same hours every day.
+  const H = s.hours || {};
+  const days = DAYS.slice(1).map((d, i) => {
+    const v = s.hours ? H[i + 1] : [s.work_start, s.work_end];
+    const a = el('input'), z = el('input');
+    [a, z].forEach((x) => { x.type = 'time'; x.step = 900; x.min = '07:00'; x.max = '22:00'; });
+    a.value = hm(v ? v[0] : s.work_start); z.value = hm(v ? v[1] : s.work_end);
+    const sync = () => { a.disabled = z.disabled = off.classList.contains('on'); };
+    const off = btn('вихідний', v ? '' : 'on', () => { off.classList.toggle('on'); sync(); });
+    sync();
+    return { a, z, off, row: el('div', 'dayrow hrs', null, [el('b', '', d), a, z, off]) };
+  });
+  const saveHours = btn('Зберегти години', 'main wide', async () => {
+    const val = {};
+    for (let i = 0; i < 7; i++) {
+      const r = days[i];
+      if (r.off.classList.contains('on')) { val[i + 1] = null; continue; }
+      if (!r.a.value || !r.z.value) return toast(DAYS[i + 1] + ': вкажи початок і кінець.');
+      const v = [toMin(r.a.value), toMin(r.z.value)];
+      if (v[0] < 420 || v[1] > 1320) return toast(DAYS[i + 1] + ': години можуть бути від 07:00 до 22:00.');
+      if (v[1] - v[0] < 30) return toast(DAYS[i + 1] + ': початок має бути раніше за кінець.');
+      val[i + 1] = v;
+    }
+    if (!Object.values(val).some(Boolean)) return toast('Хоча б один день має бути робочим.');
+    const r = await act({ a: 'set', key: 'hours', val }, true);
+    if (r.ok) settingsSheet();
+  });
   openSheet([el('h2', '', 'Налаштування'),
     row('deadline_h', 'Учень сам переносить не пізніше ніж за', (v) => v + ' год'),
-    row('dur', 'Урок триває', (v) => v + ' хв'),
-    row('work_start', 'Початок робочого дня', (v) => hm(v)),
-    row('work_end', 'Кінець робочого дня', (v) => hm(v)),
+    row('dur', 'Урок триває, якщо в учня не задано інше', (v) => v + ' хв'),
+    el('div', 'field', null, [el('span', 'lab', 'Робочі години. Учні бачать вільні години лише в цих межах')].concat(days.map((r) => r.row)).concat([saveHours])),
     row('remind_day', 'Нагадування учню', (v) => (v ? 'за день і за годину' : 'лише за годину')),
     el('p', 'soft', 'Нагадування отримує кожен, хто відкрив посилання учня: сам учень, хтось із батьків або обоє.'),
     DEMO ? null : btn('Подивитись демо з тестовими даними', '', () => (location.search = '?demo'))]);
@@ -498,7 +771,7 @@ function render() {
   let out;
   if (state.role === 'tutor') {
     nav.classList.add('on'); drawNav();
-    out = { today: renderToday, week: renderWeek, month: renderMonth, students: renderStudents, money: renderMoney }[tab]();
+    out = { today: renderToday, week: renderWeek, month: renderMonth, students: renderStudents, money: renderMoney, stats: renderStats }[tab]();
   } else out = renderStudent();
   out = out.filter(Boolean);
   out.forEach((n, i) => n.style.setProperty('--i', i));
