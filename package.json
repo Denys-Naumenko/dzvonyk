@@ -1,6 +1,26 @@
 {
   "name": "dzvonyk",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "Telegram bot for tutors: lesson scheduling, reminders, rescheduling and payment tracking with a Mini App. Runs on Cloudflare Workers + D1.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Denys-Naumenko/dzvonyk.git"
+  },
+  "homepage": "https://github.com/Denys-Naumenko/dzvonyk#readme",
+  "keywords": [
+    "telegram-bot",
+    "telegram-mini-app",
+    "tutor",
+    "tutoring",
+    "lesson-scheduler",
+    "reminders",
+    "cloudflare-workers",
+    "cloudflare-d1"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "private": true,
   "type": "module",
   "scripts": {

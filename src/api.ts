@@ -13,6 +13,14 @@ async function hmac(key: ArrayBuffer | Uint8Array, data: string) {
   return crypto.subtle.sign('HMAC', k, enc.encode(data));
 }
 
+// Constant-time string comparison, so secrets can't be guessed from response timing.
+export function safeEqual(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 export async function verifyInitData(initData: string, token: string, now: number): Promise<number | null> {
   const p = new URLSearchParams(initData);
   const hash = p.get('hash');
@@ -21,7 +29,7 @@ export async function verifyInitData(initData: string, token: string, now: numbe
   const str = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
   const sig = await hmac(await hmac(enc.encode('WebAppData'), token), str);
   const hex = [...new Uint8Array(sig)].map((x) => x.toString(16).padStart(2, '0')).join('');
-  if (hex !== hash || now / 1000 - +(p.get('auth_date') ?? 0) > 86400) return null;
+  if (!safeEqual(hex, hash) || now / 1000 - +(p.get('auth_date') ?? 0) > 86400) return null;
   try { return JSON.parse(p.get('user') ?? '').id ?? null; } catch { return null; }
 }
 
