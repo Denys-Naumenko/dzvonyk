@@ -86,7 +86,7 @@ function demoModel() {
   planOf[busyWd] = DEMO_PLANS[0];
   [1, 2, 3, 4, 5].filter((w) => w !== busyWd).forEach((w, i) => (planOf[w] = DEMO_PLANS[i + 1]));
 
-  const S = DEMO_PEOPLE.map((p, i) => ({ id: i + 1, name: p[0], price: p[1], balance: p[2], dur: p[3], icon: p[4], note: p[5], joined: i % 6 === 4 ? 0 : i % 4 === 0 ? 2 : 1, link: 'https://t.me/dzvonyk_na_urok_bot?start=demo' }));
+  const S = DEMO_PEOPLE.map((p, i) => ({ id: i + 1, name: p[0], price: p[1], balance: p[2], dur: p[3], icon: p[4], note: p[5], joined: i % 6 === 4 ? 0 : i % 4 === 0 ? 2 : 1, link: 'https://t.me/your_bot?start=demo' }));
   S.forEach((s) => {
     s.slots = [];
     const src = DEMO_LEAD[s.id] || s.id; // the second member of a pair has the first one's slots
