@@ -87,7 +87,7 @@ CREATE INDEX IF NOT EXISTS regular_student ON regular(student_id);
 
 1. Створи бота в @BotFather, візьми токен.
 2. `npx wrangler login`
-3. `npx wrangler d1 create dzvonyk` і встав `database_id` у `wrangler.toml`.
+3. `npx wrangler d1 create dzvonyk` і встав `database_id` у `wrangler.toml`, а в `PUBLIC_URL` там же — адресу свого воркера.
 4. `npm run db:init`
 5. `npx wrangler secret put BOT_TOKEN` і `npx wrangler secret put WEBHOOK_SECRET` (будь-який довгий випадковий рядок). Можна ще задати `BOT_USERNAME` (ім'я бота без @) у `[vars]`: тоді посилання для учнів не залежать від відповіді Telegram на `getMe`.
 6. `npm run deploy`

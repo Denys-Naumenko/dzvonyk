@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2025-09-01"
 
 [vars]
-PUBLIC_URL = "https://dzvonyk.dzvonyk.workers.dev"
+PUBLIC_URL = "https://<your-worker>.workers.dev"
 
 [assets]
 directory = "./public"
@@ -12,7 +12,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "dzvonyk"
-database_id = "722f1a37-05e4-4fa2-a45f-716420ba223c"
+database_id = "<your-d1-database-id>"
 
 [triggers]
 crons = ["*/10 * * * *"]
